@@ -14,7 +14,10 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import register from "../extensions/index.ts";
 import { filters, matches, parse, plan, readMap } from "../pi/document.ts";
 import { Manager } from "../pi/manager.ts";
+import { mapInk, readPalette } from "../pi/palette.ts";
 import { preferences } from "../pi/preferences.ts";
+
+const plain = { style: (s) => s };
 
 const content =
 	"# Review\r\n## Main\r\n### Small\r\n- [ ] First #now\r\n- [x] Second\r\nKeep this.";
@@ -79,6 +82,64 @@ function setup(t, mindMap = {}) {
 		contents: () => readFileSync(file, "utf8"),
 	};
 }
+test("Stylix roles respect the active appearance and foreground hierarchy", (t) => {
+	const s = setup(t);
+	const file = join(s.cwd, "palette.json");
+	const slots = Object.fromEntries(
+		Array.from({ length: 16 }, (_, i) => [
+			`base0${i.toString(16)}`,
+			i === 0 ? "101010" : "#eeeeee",
+		]),
+	);
+	slots.base02 = "343434";
+	slots.base06 = "ffffff";
+	slots.base0d = "ff9900";
+	writeFileSync(file, JSON.stringify(slots));
+	const palette = readPalette(file);
+	assert(palette);
+	const theme = {
+		name: "pmd-dark",
+		appearance: "dark",
+		style: (_, opts) => opts,
+	};
+	const ink = mapInk(theme, palette);
+	assert.deepEqual(ink("heading", "Selected", true), {
+		fg: palette.base06,
+		bg: palette.base02,
+		bold: true,
+	});
+	assert.equal(ink("group", "").fg, palette.base0D);
+	assert.equal(ink("detail", "").fg, palette.base0F);
+	assert.equal(
+		mapInk({ ...theme, appearance: "light" }, palette)("heading", "").fg,
+		"mdHeading",
+	);
+	assert.equal(
+		mapInk({ ...theme, name: "custom" }, palette)("body", "").fg,
+		"text",
+	);
+	writeFileSync(file, "{}");
+	assert.equal(readPalette(file), undefined);
+	writeFileSync(file, "invalid");
+	assert.equal(readPalette(file), undefined);
+});
+test("monochrome guides track visible siblings, pins and task status", (t) => {
+	const m = new Manager(setup(t).doc);
+	const frame = () => m.render(68, 18, plain, 4).join("\n");
+	m.key("j");
+	m.key("j");
+	assert.match(frame(), /›◆ {2}├─● First/);
+	assert.match(frame(), /└─✓ Second/);
+	m.key("f");
+	assert.match(frame(), /›◆ {2}└─● First/);
+	assert.doesNotMatch(frame(), /Second/);
+	const text =
+		"## Root\n### Left\n- [ ] One #next\n### Right\n- [ ] Two #idea\n- [ ] Three";
+	m.reload({ ...m.doc, text, ...parse(text) });
+	assert.match(frame(), /│ └─→ One/);
+	assert.match(frame(), /├─◇ Two/);
+	assert.match(frame(), /└─○ Three/);
+});
 test("shared sample and heading-free tasks use the same filters", () => {
 	const sample = parse(
 		readFileSync(new URL("../todo.md", import.meta.url), "utf8"),
@@ -94,8 +155,7 @@ test("shared sample and heading-free tasks use the same filters", () => {
 });
 test("filter count ignores folding and overall progress ignores search", (t) => {
 	const m = new Manager(setup(t).doc, "now");
-	const frame = (width = 108) =>
-		m.render(width, 14, { fg: (_, s) => s }).join("\n");
+	const frame = (width = 108) => m.render(width, 14, plain).join("\n");
 	assert.match(frame(), /Filter: Now · 1 task +Overall: 1\/2 done/);
 	assert.match(frame(), /Task tree +│ Group details/);
 	m.key("h");
@@ -122,7 +182,7 @@ test("filter count ignores folding and overall progress ignores search", (t) => 
 test("keyboard and responsive layout preserve selection", (t) => {
 	const { doc } = setup(t);
 	const m = new Manager(doc);
-	const theme = { fg: (_, s) => s };
+	const theme = plain;
 	m.key("h");
 	assert.equal(m.rows.length, 1);
 	m.key("l");
@@ -286,7 +346,7 @@ test("opening filter only affects the manager and progress can be hidden", async
 	let frame;
 	s.ctx.mode = "tui";
 	s.ctx.ui.custom = async (factory) => {
-		frame = factory({ terminal: { rows: 20 } }, { fg: (_, s) => s })
+		frame = factory({ terminal: { rows: 20 } }, plain)
 			.render(50)
 			.join("\n");
 		return "close";

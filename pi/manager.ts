@@ -15,14 +15,20 @@ import {
 	type Snapshot,
 } from "./document.ts";
 
-export const roles = {
-	heading: "accent",
-	body: "text",
-	detail: "muted",
-	edge: "border",
-	complete: "success",
-	current: "accent",
+import { mapInk } from "./palette.ts";
+
+const symbols = {
+	now: "●",
+	next: "→",
+	idea: "◇",
+	done: "✓",
+	open: "○",
 } as const;
+function taskMark(ink: ReturnType<typeof mapInk>, row: Row) {
+	const status = row.status;
+	if (status === "group") return "";
+	return ink(status === "open" ? "body" : status, symbols[status]);
+}
 export type Action = "search" | "reload" | "check" | "pin" | "add" | "close";
 export class Manager {
 	filter: Filter;
@@ -34,6 +40,7 @@ export class Manager {
 	offset = 0;
 	rows: Row[] = [];
 	matching: Row[] = [];
+	private lastChild = new Map<number, number>();
 	doc: Snapshot;
 	constructor(doc: Snapshot, filter: Filter = "all") {
 		this.filter = filter;
@@ -56,6 +63,11 @@ export class Manager {
 				(visible.has(r.line) || (!this.query && this.filter === "all")) &&
 				!r.parents.some((p) => this.folded.has(p)),
 		);
+		this.lastChild.clear();
+		for (const row of this.rows) {
+			const parent = row.parents.at(-1);
+			if (parent !== undefined) this.lastChild.set(parent, row.line);
+		}
 		this.cursor = Math.max(
 			0,
 			this.rows.findIndex((r) => r.line === target),
@@ -158,9 +170,17 @@ export class Manager {
 			this.refresh();
 		}
 	}
+	private guides(row: Row) {
+		return row.parents
+			.map((parent, i) => {
+				const child = row.parents[i + 1] ?? row.line;
+				const last = this.lastChild.get(parent) === child;
+				return child === row.line ? (last ? "└─" : "├─") : last ? "  " : "│ ";
+			})
+			.join("");
+	}
 	render(width: number, height: number, theme: Theme, pinned?: number) {
-		const ink = (role: keyof typeof roles, s: string) =>
-			theme.fg(roles[role], s);
+		const ink = mapInk(theme);
 		const limit = (s: string, w = width) => truncateToWidth(s, Math.max(1, w));
 		const fit = (s: string, w: number) => {
 			const t = limit(s, w);
@@ -178,7 +198,7 @@ export class Manager {
 			`${items.filter((r) => r.status === "done").length}/${items.length}`;
 		const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 		const shortcut = (key: string, action: string) =>
-			ink("heading", key) + ink("body", ` ${action}`);
+			ink("key", key) + ink("body", ` ${action}`);
 		const total = this.matching.length;
 		const summary =
 			ink("heading", `Filter: ${titleCase(this.filter)}`) +
@@ -190,7 +210,7 @@ export class Manager {
 		const lines: string[] = [];
 		if (height >= 8) {
 			const title = ink("heading", `Map: ${this.doc.title}`);
-			const file = ink("body", `File: ${clean(this.doc.file)}`);
+			const file = ink("detail", `File: ${clean(this.doc.file)}`);
 			lines.push(
 				limit(
 					visibleWidth(title + file) + 4 <= width
@@ -232,11 +252,13 @@ export class Manager {
 			"/  Search    f  Filter",
 			"r  Reload    Esc  Back",
 			"q  Close",
+			"● Now  → Next  ◇ Idea  ○ Open  ✓ Done",
+			"◆ Pinned  › Selected",
 			`File: ${clean(this.doc.file)}`,
 		];
 		const detail: string[] = [];
 		if (row) {
-			if (row.path.length) detail.push(ink("body", row.path.join(" › ")));
+			if (row.path.length) detail.push(ink("group", row.path.join(" › ")));
 			detail.push(ink("heading", row.label));
 			if (row.status === "group") {
 				const group = this.matching.filter((t) => t.parents.includes(row.line));
@@ -246,9 +268,7 @@ export class Manager {
 					"",
 				);
 				for (const t of group.slice(0, h))
-					detail.push(
-						ink("body", `${t.status === "done" ? "✓" : "○"} ${t.label}`),
-					);
+					detail.push(taskMark(ink, t) + ink("body", ` ${t.label}`));
 			} else {
 				detail.push(
 					ink("body", `Status: ${titleCase(row.status)} · Line ${row.line}`),
@@ -278,32 +298,35 @@ export class Manager {
 			let label = "";
 			if (r) {
 				const active = r === row;
-				const mark =
+				const group = r.status === "group";
+				const role = group ? (r.parents.length ? "group" : "heading") : "body";
+				const glyph =
 					r.status === "group"
 						? this.folded.has(r.line)
 							? "▸"
 							: "▾"
-						: r.line === pinned
-							? "◆"
-							: r.status === "done"
-								? "✓"
-								: r.status === "now"
-									? "●"
-									: "○";
+						: symbols[r.status];
 				const tag =
 					r.status !== this.filter && ["now", "next", "idea"].includes(r.status)
 						? ` #${r.status}`
 						: "";
-				const prefix = `${active ? "›" : " "} ${"  ".repeat(r.path.length)}${mark} `;
-				const role =
-					active || r.status === "now"
-						? "current"
-						: r.status === "done"
-							? "complete"
-							: r.status === "group"
-								? "heading"
-								: "body";
-				label = ink(role, prefix + r.label + tag);
+				const prefix =
+					(active ? "›" : " ") +
+					(r.line === pinned ? "◆" : " ") +
+					this.guides(r);
+				if (active)
+					label = ink(
+						"heading",
+						fit(`${prefix + glyph} ${r.label}${tag}`, left),
+						true,
+					);
+				else
+					label =
+						(r.line === pinned ? ink("pin", " ◆") : "  ") +
+						ink("edge", this.guides(r)) +
+						(group ? ink(role, glyph) : taskMark(ink, r)) +
+						ink(role, ` ${r.label}`) +
+						(tag ? ink("detail", tag) : "");
 			} else if (!this.rows.length && !i)
 				label = "No matches · / search · f filter";
 			lines.push(columns(label, body[i] ?? ""));

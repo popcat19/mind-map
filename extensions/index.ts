@@ -17,7 +17,8 @@ import {
 	readMap,
 	type Snapshot,
 } from "../pi/document.ts";
-import { type Action, Manager, roles } from "../pi/manager.ts";
+import { type Action, Manager } from "../pi/manager.ts";
+import { mapInk } from "../pi/palette.ts";
 
 import { expandPath, pathMemory, preferences } from "../pi/preferences.ts";
 
@@ -143,12 +144,10 @@ export default function mindMap(pi: ExtensionAPI) {
 			ctx.ui.setWidget(id, (_tui, theme) => ({
 				invalidate() {},
 				render(width) {
+					const ink = mapInk(theme);
 					return lines.map((s, i) =>
 						truncateToWidth(
-							theme.fg(
-								i === 0 ? roles.heading : i === 1 ? roles.body : roles.detail,
-								s,
-							),
+							ink(i === 0 ? "heading" : i === 1 ? "body" : "detail", s),
 							width,
 						),
 					);
@@ -229,7 +228,7 @@ export default function mindMap(pi: ExtensionAPI) {
 									theme,
 									pin?.row.line,
 								);
-								const rule = theme.fg(roles.edge, "─".repeat(width));
+								const rule = mapInk(theme)("edge", "─".repeat(width));
 								return frame ? [rule, ...lines, rule] : lines;
 							},
 							handleInput(data) {
@@ -306,6 +305,7 @@ export default function mindMap(pi: ExtensionAPI) {
 		parameters: params,
 		renderResult(result, { expanded }, theme) {
 			const data = result.details;
+			const ink = mapInk(theme);
 			if (!data) {
 				const first = result.content[0];
 				return new Text(
@@ -319,31 +319,25 @@ export default function mindMap(pi: ExtensionAPI) {
 			}
 			if (!data.tasks)
 				return new Text(
-					theme.fg(roles.heading, data.result ?? "Map") +
+					ink("heading", data.result ?? "Map") +
 						(data.feedback ? ` · ${clean(data.feedback)}` : ""),
 					0,
 					0,
 				);
 			const tasks = data.tasks.slice(0, expanded ? 30 : 3);
 			const lines = [
-				theme.fg(
-					roles.heading,
-					`${data.title ?? "Map"} · ${data.total} matching`,
-				),
+				ink("heading", `${data.title ?? "Map"} · ${data.total} matching`),
 			];
 			for (const task of tasks)
 				lines.push(
-					theme.fg(
-						task.status === "done" ? roles.complete : roles.body,
+					ink(
+						task.status === "done" ? "done" : "body",
 						[task.line, task.status, task.label].join("  "),
 					),
 				);
 			if (tasks.length < data.tasks.length)
 				lines.push(
-					theme.fg(
-						roles.detail,
-						`Expand for ${data.tasks.length - tasks.length} more`,
-					),
+					ink("detail", `Expand for ${data.tasks.length - tasks.length} more`),
 				);
 			return new Text(lines.join("\n"), 0, 0);
 		},

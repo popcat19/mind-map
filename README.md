@@ -29,7 +29,15 @@ Use `j/k` to move, `h/l` to fold or descend, `/` to search, `f` to filter and `r
 
 **Agent workflow** uses `mind_map` with action `list` and optional `status`, `query` or `offset`. Reuse the returned revision and line with `progress`, `complete` or `reopen`. For `add`, supply the revision, text and an optional anchor line. Refresh after edits.
 
-The manager and widget share semantic roles mapped to Pi theme colors. The two-pane layout switches to one pane below 72 columns. See [manager.ts](pi/manager.ts) for the PMD terminal experiment.
+The tree uses branch guides, bold headings and a highlighted selection. Below 72 columns, Enter opens the selected task in one pane. Press ? for the symbol key.
+
+With Pi themes named `pmd-*` or `system`, the tracker reads `$XDG_CONFIG_HOME/stylix/palette.json` (normally `~/.config/stylix/palette.json`) on load. Missing, invalid or opposite-mode palettes fall back to Pi theme colors. Run `/reload` after a palette change.
+
+[PMD color roles](pi/palette.ts) use Base16 slots. Headings use base06, groups base0D, task labels base05, metadata base0F and guides base04. The selected row uses base06 on base02. Task markers stay distinct without color.
+
+| ● Now | → Next | ◇ Idea | ○ Open | ✓ Done | ◆ Pinned |
+| --- | --- | --- | --- | --- | --- |
+| base0D | base09 | base0E | base05 | base0C | base0C |
 
 ### Tracker preferences
 
