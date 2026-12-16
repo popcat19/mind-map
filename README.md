@@ -1,6 +1,6 @@
 # Mind map
 
-View a Markdown checklist as a foldable tree in a browser or terminal. Both viewers are read-only. Edit the file in your usual editor.
+View a Markdown checklist as a foldable tree. The browser and standalone terminal viewers are read-only. The Pi extension adds operator-reviewed changes and live task progress.
 
 ## File format
 
@@ -14,6 +14,31 @@ One task per line is enough.
 Optional headings give the tree a title (`#`), branches (`##`) and groups (`###`). An unchecked task can end with `#now`, `#next` or `#idea`. Open includes all unchecked tasks. Untagged shows only unchecked tasks without these tags. See [todo.md](todo.md).
 
 These viewers read lines, so checkbox examples inside fenced blocks count too. Inline Markdown stays plain text.
+
+## Pi extension
+
+Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/reload` in an open session. Tested with Pi 1.10.0. Pi supplies the runtime libraries.
+
+- `/map` opens the manager for `todo.md` in the working directory or the file selected for this session.
+- `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to return to the default.
+- `p` pins a task above the editor. Tool activity and agent updates appear there. `/map off` clears the pin. Pins and file selections reset on session changes or reload.
+
+Use `j/k` to move, `h/l` to fold or descend, `/` to search, `f` to filter and `r` to reload. Enter opens task details on narrow screens. Escape returns. Press `?` for help.
+
+**Review edits** with Space on a task or `a` to add below the selection. Agent proposals offer Approve, Dismiss and Request revision. Only Approve writes through this extension. It checks the file again before replacing it. Other editors, separate agent tools and Syncthing can still change the file independently.
+
+**Agent workflow** uses `mind_map` with action `list` and optional `status`, `query` or `offset`. Reuse the returned revision and line with `progress`, `complete` or `reopen`. For `add`, supply the revision, text and an optional anchor line. Refresh after edits.
+
+The manager and widget share semantic roles mapped to Pi theme colors. The two-pane layout switches to one pane below 72 columns. See [manager.ts](pi/manager.ts) for the PMD terminal experiment.
+
+### Extension tests
+
+In a disposable checkout with Node 22.24+ run the following commands. This keeps development packages outside the installed Pi extension.
+
+~~~sh
+npm install --no-save --no-package-lock @earendil-works/pi-coding-agent@1.10.0
+node --experimental-strip-types --test tests/pi.test.mjs
+~~~
 
 ## Browser
 
