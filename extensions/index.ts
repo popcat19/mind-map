@@ -1,6 +1,5 @@
 // Purpose: Connect Pi's manager, live task widget and reviewed agent proposals to one Markdown file.
-import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename } from "node:path";
 import type {
 	ExtensionAPI,
 	ExtensionContext,
@@ -19,6 +18,8 @@ import {
 	type Snapshot,
 } from "../pi/document.ts";
 import { type Action, Manager, roles } from "../pi/manager.ts";
+
+import { expandPath, pathMemory, preferences } from "../pi/preferences.ts";
 
 const id = "mind-map";
 const StringEnum = <T extends readonly string[]>(values: T) =>
@@ -114,14 +115,24 @@ export default function mindMap(pi: ExtensionAPI) {
 	let file: string | undefined;
 	let pin: { doc: Snapshot; row: Row; note: string } | undefined;
 	let busy = false;
-	const source = (ctx: ExtensionContext) => file ?? join(ctx.cwd, "todo.md");
+	let sessionPrefs: ReturnType<typeof preferences> | undefined;
+	const config = (ctx: ExtensionContext) =>
+		(sessionPrefs ??= preferences(pi.getSettings(), ctx.cwd));
+	function source(ctx: ExtensionContext, prefs = config(ctx)) {
+		return (
+			file ??
+			prefs.configured ??
+			(prefs.rememberPath ? pathMemory(ctx.cwd).read() : undefined) ??
+			prefs.fallback
+		);
+	}
 	function clear(ctx: ExtensionContext) {
 		pin = undefined;
 		if (ctx.hasUI) ctx.ui.setWidget(id, undefined);
 	}
 	function paint(ctx: ExtensionContext, activity = "") {
 		const focus = pin;
-		if (!focus || !ctx.hasUI) return;
+		if (!focus || !ctx.hasUI || !config(ctx).showProgress) return;
 		const { doc, row, note } = focus;
 		const items = doc.rows.filter(
 			(r) => r.status !== "group" && r.parents.at(-1) === row.parents.at(-1),
@@ -152,6 +163,7 @@ export default function mindMap(pi: ExtensionAPI) {
 	pi.on("session_shutdown", (_, ctx) => {
 		clear(ctx);
 		file = undefined;
+		sessionPrefs = undefined;
 	});
 	pi.on("tool_execution_start", (e, ctx) => {
 		if (pin) paint(ctx, `Running ${clean(e.toolName)}`);
@@ -165,7 +177,7 @@ export default function mindMap(pi: ExtensionAPI) {
 
 	pi.registerCommand("map", {
 		description:
-			"Browse tasks. /map [path.md] selects a file, /map off clears the pin, /map reset uses ./todo.md.",
+			"Browse tasks. /map [path.md] selects a file, /map off clears the pin, /map reset forgets the selection and restores the configured tracker.",
 		async handler(args, ctx) {
 			if (busy) {
 				ctx.ui.notify("Close the current map review first.", "warning");
@@ -178,27 +190,28 @@ export default function mindMap(pi: ExtensionAPI) {
 					clear(ctx);
 					return;
 				}
+				const prefs = config(ctx);
+				const explicit = arg && arg !== "reset";
 				if (arg === "reset") {
+					pathMemory(ctx.cwd).clear();
 					file = undefined;
 					clear(ctx);
 				}
-				const requested =
-					arg && arg !== "reset"
-						? resolve(
-								ctx.cwd,
-								arg.startsWith("~/") ? join(homedir(), arg.slice(2)) : arg,
-							)
-						: source(ctx);
+				const requested = explicit
+					? expandPath(ctx.cwd, arg)
+					: source(ctx, prefs);
 				const first = readMap(requested);
+				if (explicit && prefs.rememberPath)
+					pathMemory(ctx.cwd).write(requested);
 				file = requested;
 				sync(ctx, first);
-				const manager = new Manager(first);
+				const manager = new Manager(first, prefs.filter);
 				if (ctx.mode !== "tui") {
 					const tasks = first.rows
-						.filter((r) => r.status === "now")
+						.filter((r) => matches(r, prefs.filter, ""))
 						.map((r) => r.label);
 					ctx.ui.notify(
-						`${clean(basename(requested))} · ${tasks.length} now\n${tasks.slice(0, 5).join("\n")}`,
+						`${clean(basename(requested))} · ${tasks.length} ${prefs.filter}\n${tasks.slice(0, 5).join("\n")}`,
 						"info",
 					);
 					return;
@@ -289,7 +302,7 @@ export default function mindMap(pi: ExtensionAPI) {
 		name: "mind_map",
 		label: "Mind map",
 		description:
-			"Read the operator-selected Markdown checklist (default ./todo.md). List tasks by status or search. Use the returned revision and line for live progress and reviewed completion/reopen proposals. Add uses a revision and optional line. Only operator approval writes changes.",
+			"Read the operator-selected or configured Markdown checklist (fallback ./todo.md). List tasks by status or search. Use the returned revision and line for live progress and reviewed completion/reopen proposals. Add uses a revision and optional line. Only operator approval writes changes.",
 		parameters: params,
 		renderResult(result, { expanded }, theme) {
 			const data = result.details;
@@ -336,6 +349,7 @@ export default function mindMap(pi: ExtensionAPI) {
 		},
 		async execute(_call, params, signal, _update, ctx) {
 			const doc = readMap(source(ctx));
+			file = doc.file;
 			sync(ctx, doc);
 			if (params.action === "list") {
 				const all = doc.rows.filter((r) =>

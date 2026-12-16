@@ -19,9 +19,9 @@ These viewers read lines, so checkbox examples inside fenced blocks count too. I
 
 Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/reload` in an open session. Tested with Pi 1.10.0. Pi supplies the runtime libraries.
 
-- `/map` opens the manager for `todo.md` in the working directory or the file selected for this session.
-- `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to return to the default.
-- `p` pins a task above the editor. Tool activity and agent updates appear there. `/map off` clears the pin. Pins and file selections reset on session changes or reload.
+- `/map` opens the selected or configured tracker. The fallback is `./todo.md`.
+- `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to forget the selection and return to the configured tracker.
+- `p` pins a task above the editor. Tool activity and agent updates appear there. `/map off` clears the pin. Pins reset on session changes or reload.
 
 Use `j/k` to move, `h/l` to fold or descend, `/` to search, `f` to filter and `r` to reload. Enter opens task details on narrow screens. Escape returns. Press `?` for help.
 
@@ -30,6 +30,39 @@ Use `j/k` to move, `h/l` to fold or descend, `/` to search, `f` to filter and `r
 **Agent workflow** uses `mind_map` with action `list` and optional `status`, `query` or `offset`. Reuse the returned revision and line with `progress`, `complete` or `reopen`. For `add`, supply the revision, text and an optional anchor line. Refresh after edits.
 
 The manager and widget share semantic roles mapped to Pi theme colors. The two-pane layout switches to one pane below 72 columns. See [manager.ts](pi/manager.ts) for the PMD terminal experiment.
+
+### Tracker preferences
+
+Add this section to Pi's `settings.json` and run `/reload`. Pi merges trusted project settings from `.pi/settings.json`. For a project override, set `mindMap.path` there.
+
+~~~json
+{
+  "mindMap": {
+    "defaultPath": "./todo.md",
+    "rememberPath": true,
+    "defaultFilter": "now",
+    "showProgress": true,
+    "projects": {
+      "~/garden": {
+        "default": "~/notes/garden.md",
+        "termux": "~/storage/shared/notes/garden.md"
+      }
+    }
+  }
+}
+~~~
+
+The manager and agent share one tracker per session. The first matching choice wins.
+
+1. Explicit `/map path` for this session
+2. `mindMap.path`
+3. Closest matching project directory in `projects`, including subdirectories
+4. Last successful explicit selection in this working directory when `rememberPath` is true
+5. `defaultPath`, normally `./todo.md`
+
+Use absolute or home-relative project keys. A path can be a string or a default/termux pair. Relative files in `projects` resolve from the matched directory. Other relative files resolve from the working directory. Termux needs Android storage access for `~/storage/shared`. Run `termux-setup-storage` if needed. Missing files report an error so edits cannot silently switch trackers.
+
+Path memory is off by default. It stores only the path under `$XDG_STATE_HOME/pi/mind-map` or `~/.local/state/pi/mind-map`. The default opening filter is all. The agent can still list all tasks. Set `showProgress` to false to hide the widget.
 
 ### Extension tests
 

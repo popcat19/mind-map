@@ -14,10 +14,11 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import register from "../extensions/index.ts";
 import { filters, matches, parse, plan, readMap } from "../pi/document.ts";
 import { Manager } from "../pi/manager.ts";
+import { preferences } from "../pi/preferences.ts";
 
 const content =
 	"# Review\r\n## Main\r\n### Small\r\n- [ ] First #now\r\n- [x] Second\r\nKeep this.";
-function setup(t) {
+function setup(t, mindMap = {}) {
 	const cwd = mkdtempSync(join(tmpdir(), "map-"));
 	t.after(() => rmSync(cwd, { recursive: true, force: true }));
 	const file = join(cwd, "todo.md");
@@ -39,6 +40,7 @@ function setup(t) {
 		},
 	};
 	register({
+		getSettings: () => ({ mindMap }),
 		registerCommand(name, c) {
 			assert.equal(name, "map");
 			command = c;
@@ -181,4 +183,92 @@ test("live progress is session-local and follows the selected file", async (t) =
 	assert.equal((await s.run("list")).total, 1);
 	s.hooks.session_shutdown({}, s.ctx);
 	assert.equal((await s.run("list")).total, 2);
+});
+test("remember only valid selections, reset and isolate working directories", async (t) => {
+	const prefs = { rememberPath: true, defaultPath: "default.md" };
+	const s = setup(t, prefs);
+	const original = process.env.XDG_STATE_HOME;
+	process.env.XDG_STATE_HOME = join(s.cwd, "state");
+	t.after(() => {
+		if (original === undefined) delete process.env.XDG_STATE_HOME;
+		else process.env.XDG_STATE_HOME = original;
+	});
+	for (const name of ["default", "chosen", "mapped", "override"])
+		writeFileSync(join(s.cwd, `${name}.md`), `# ${name}\n- [ ] Test`);
+	const restart = async () => {
+		s.hooks.session_shutdown({}, s.ctx);
+		return (await s.run("list")).title;
+	};
+	assert.equal(await restart(), "default");
+	await s.command("chosen.md");
+	await s.command("missing.md");
+	assert.equal(await restart(), "chosen");
+	assert.equal(
+		(await setup(t, { rememberPath: true }).run("list")).title,
+		"Review",
+	);
+	prefs.projects = { [s.cwd]: "mapped.md" };
+	assert.equal(await restart(), "mapped");
+	prefs.path = "override.md";
+	assert.equal(await restart(), "override");
+	await s.command("chosen.md");
+	assert.equal((await s.run("list")).title, "chosen");
+	await s.command("reset");
+	assert.equal((await s.run("list")).title, "override");
+	delete prefs.path;
+	delete prefs.projects;
+	assert.equal(await restart(), "default");
+});
+test("device-specific paths, nested project roots and sibling boundaries", () => {
+	const home = "/data/data/com.termux/files/home";
+	const settings = {
+		mindMap: {
+			projects: {
+				"~/code": "root.md",
+				"~/code/app": {
+					default: "~/sync/tasks.md",
+					termux: "~/storage/shared/sync/tasks.md",
+				},
+			},
+		},
+	};
+	const folder = join(home, "code/app/src");
+	assert.equal(
+		preferences(settings, folder, home, true).configured,
+		join(home, "storage/shared/sync/tasks.md"),
+	);
+	assert.equal(
+		preferences(settings, folder, home, false).configured,
+		join(home, "sync/tasks.md"),
+	);
+	assert.equal(
+		preferences(settings, join(home, "code/apple"), home, true).configured,
+		join(home, "code/root.md"),
+	);
+	assert.equal(
+		preferences(settings, join(home, "code2"), home, true).configured,
+		undefined,
+	);
+	assert.throws(
+		() => preferences({ mindMap: { defaultFilter: "other" } }, folder),
+		/defaultFilter/,
+	);
+});
+test("opening filter only affects the manager and progress can be hidden", async (t) => {
+	const s = setup(t, { defaultFilter: "done", showProgress: false });
+	let frame;
+	s.ctx.mode = "tui";
+	s.ctx.ui.custom = async (factory) => {
+		frame = factory({ terminal: { rows: 20 } }, { fg: (_, s) => s })
+			.render(50)
+			.join("\n");
+		return "close";
+	};
+	await s.command("");
+	assert.match(frame, /Map · done/);
+	assert.match(frame, /Second/);
+	assert.doesNotMatch(frame, /First/);
+	assert.equal((await s.run("list")).total, 2);
+	await s.run("progress", { text: "Testing" });
+	assert.equal(s.widget(), undefined);
 });

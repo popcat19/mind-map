@@ -25,7 +25,7 @@ export const roles = {
 } as const;
 export type Action = "search" | "reload" | "check" | "pin" | "add" | "close";
 export class Manager {
-	filter: Filter = "all";
+	filter: Filter;
 	query = "";
 	folded = new Set<number>();
 	cursor = 0;
@@ -34,7 +34,8 @@ export class Manager {
 	offset = 0;
 	rows: Row[] = [];
 	doc: Snapshot;
-	constructor(doc: Snapshot) {
+	constructor(doc: Snapshot, filter: Filter = "all") {
+		this.filter = filter;
 		this.doc = doc;
 		this.refresh();
 	}
