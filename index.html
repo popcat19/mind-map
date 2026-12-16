@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mind map · todo.md</title>
+<style>
+:root {
+	color-scheme: light dark;
+	--pmd-100x: #ffffff;
+	--pmd-88x: #fbcac8;
+	--pmd-80x: #f8a4a3;
+	--pmd-64x: #c76f70;
+	--pmd-8x: #231010;
+	--pmd-4x: #160909;
+	--pmd-surface: #381f1f;
+	--pmd-chart-2: #82d2a8;
+	--pmd-chart-3: #a178be;
+	--pmd-chart-4: #f2ab83;
+}
+@media (prefers-color-scheme: light) {
+	:root {
+		--pmd-100x: #000000;
+		--pmd-88x: #372222;
+		--pmd-80x: #584140;
+		--pmd-64x: #633b3b;
+		--pmd-8x: #fbcac8;
+		--pmd-4x: #ffdad8;
+		--pmd-surface: #e6b8b7;
+		--pmd-chart-2: #006641;
+		--pmd-chart-3: #6d398e;
+		--pmd-chart-4: #873d00;
+	}
+}
+body {
+	margin: 0;
+	background: var(--pmd-4x);
+	color: var(--pmd-80x);
+}
+h1,
+h2 {
+	color: var(--pmd-88x);
+	margin: 0;
+}
+summary {
+	cursor: pointer;
+}
+summary:hover {
+	outline: 2px solid var(--pmd-80x);
+}
+a {
+	color: var(--pmd-80x);
+}
+summary::-webkit-details-marker {
+	display: none;
+}
+
+main {
+	width: 100%;
+	max-width: 1440px;
+	margin: auto;
+	padding: clamp(12px, 2vw, 28px);
+	display: block;
+	font:
+		15px / 1.38 system-ui,
+		sans-serif;
+}
+* {
+	box-sizing: border-box;
+}
+[hidden] {
+	display: none !important;
+}
+header {
+	display: flex;
+	gap: 12px;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+}
+h1 {
+	font: 700 20px / 1.2 system-ui;
+}
+.controls,
+.top,
+footer {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+.top {
+	gap: 16px;
+}
+.controls {
+	margin-top: 16px;
+}
+.hint,
+footer {
+	font-size: 13px;
+}
+footer {
+	margin-top: 24px;
+	gap: 16px;
+}
+footer a {
+	color: var(--pmd-80x);
+}
+button,
+.open,
+input {
+	background: var(--pmd-surface);
+	color: var(--pmd-88x);
+	font: 600 14px system-ui;
+	min-height: 36px;
+	border: none;
+	border-radius: 24px;
+	padding: 8px 14px;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+button[aria-pressed="true"],
+.goal {
+	background: var(--pmd-88x);
+	color: var(--pmd-4x);
+}
+input[type="search"] {
+	background: var(--pmd-4x);
+	border: 2px solid var(--pmd-64x);
+	border-radius: 10px;
+	cursor: text;
+	min-width: 120px;
+	width: 188px;
+	max-width: 100%;
+	margin-left: auto;
+}
+input::placeholder {
+	color: var(--pmd-80x);
+}
+.open {
+	position: relative;
+}
+.open input {
+	position: absolute;
+	clip-path: inset(50%);
+	width: 1px;
+	height: 1px;
+	padding: 0;
+}
+:is(input, button, summary, a):focus-visible,
+.open:focus-within,
+button:hover,
+.open:hover {
+	outline: 2px solid var(--pmd-100x);
+	outline-offset: 3px;
+}
+.goal {
+	font-weight: 700;
+	max-width: 100%;
+	width: fit-content;
+	text-align: center;
+	position: relative;
+	padding: 12px 24px;
+	border-radius: 32px;
+	margin: 28px auto 0;
+	font-size: 18px;
+}
+.goal:after {
+	content: "";
+	position: absolute;
+	left: 50%;
+	height: 22px;
+	top: 100%;
+	border-left: 2px solid var(--pmd-64x);
+}
+.goal:has(+ #tree:empty):after {
+	display: none;
+}
+#tree {
+	display: flex;
+	justify-content: center;
+	gap: 16px;
+	margin-top: 20px;
+	--wire: 2px solid var(--pmd-64x);
+}
+.branch {
+	flex: 1;
+	min-width: 0;
+	max-width: 490px;
+	position: relative;
+	padding-top: 20px;
+}
+.branch:before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 50%;
+	height: 20px;
+	border-left: var(--wire);
+}
+.branch:not(:last-child):after {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 50%;
+	width: calc(100% + 16px);
+	border-top: var(--wire);
+}
+.branch h2 {
+	font: 700 17px / 1.3 system-ui;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	justify-content: center;
+	min-height: 50px;
+	overflow-wrap: anywhere;
+	padding: 8px 10px;
+	background: var(--pmd-8x);
+	border-radius: 14px;
+}
+.branch small {
+	font: 500 13px system-ui;
+	color: var(--pmd-80x);
+	white-space: nowrap;
+}
+.branch summary {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 10px 6px;
+	font-size: 14px;
+	color: var(--pmd-88x);
+	font-weight: 650;
+	min-height: 44px;
+	border-radius: 8px;
+	overflow-wrap: anywhere;
+}
+.branch summary::before {
+	content: "+";
+	font-size: 18px;
+	line-height: 1;
+	width: 14px;
+	flex: none;
+	text-align: center;
+}
+.branch details[open] summary:before {
+	content: "−";
+}
+.branch summary small {
+	margin-left: auto;
+}
+.branch details {
+	position: relative;
+	margin-left: 12px;
+	padding: 8px 0 0 12px;
+}
+.branch details:before {
+	content: "";
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 10px;
+	height: 100%;
+	border-left: var(--wire);
+}
+.branch details:last-child:before {
+	height: 30px;
+}
+.branch details:after {
+	content: "";
+	position: absolute;
+	left: 0;
+	top: 30px;
+	width: 12px;
+	border-top: var(--wire);
+}
+ul.nodes {
+	list-style: none;
+	padding: 0;
+	margin: 0 0 0 6px;
+	display: grid;
+	gap: 4px;
+}
+ul.nodes li {
+	margin: 0;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: var(--pmd-8x);
+	font-size: 14px;
+	overflow-wrap: anywhere;
+}
+.nodes b {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 1px;
+	display: block;
+	color: var(--pmd-80x);
+	margin-bottom: 3px;
+}
+.nodes li[data-s="now"] {
+	border: 2px solid var(--pmd-chart-2);
+}
+[data-s="now"] b {
+	color: var(--pmd-chart-2);
+}
+[data-s="next"] b {
+	color: var(--pmd-chart-4);
+}
+[data-s="idea"] b {
+	color: var(--pmd-chart-3);
+}
+.branch .pin {
+	font-size: 12px;
+	color: var(--pmd-chart-2);
+}
+#empty {
+	text-align: center;
+	margin: 28px 0;
+}
+#meter {
+	font-size: 13px;
+}
+.source {
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+#reload {
+	padding: 6px 12px;
+}
+.top {
+	min-width: 0;
+}
+.top span {
+	overflow-wrap: anywhere;
+}
+@media (max-width: 1040px) {
+	#tree {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		border-left: var(--wire);
+		padding-left: 14px;
+		gap: 14px;
+	}
+	.branch {
+		padding: 0;
+		max-width: none;
+	}
+	.branch:before,
+	.branch:after,
+	.goal:after {
+		display: none;
+	}
+	.goal {
+		margin: 18px 0 0;
+	}
+	.branch h2 {
+		justify-content: space-between;
+	}
+	.controls input[type="search"] {
+		margin: 0;
+	}
+	.controls {
+		gap: 5px;
+	}
+}
+@media (max-width: 660px) {
+	#tree {
+		display: block;
+		margin-top: 0;
+		padding: 14px 0 0 12px;
+		margin-left: 8px;
+	}
+	.branch + .branch {
+		margin-top: 14px;
+	}
+	.branch:before {
+		display: block;
+		width: 12px;
+		top: 23px;
+		left: -12px;
+		height: 0;
+		border-top: var(--wire);
+	}
+	.goal {
+		font-size: 16px;
+		padding: 10px 16px;
+	}
+	.controls input[type="search"] {
+		flex: 1;
+		width: 100%;
+	}
+	.controls button {
+		padding: 8px 11px;
+	}
+	.branch summary {
+		font-size: 15px;
+	}
+	button,
+	.open,
+	input {
+		min-height: 44px;
+	}
+	.top {
+		gap: 8px;
+	}
+	main {
+		padding: 12px;
+	}
+}
+#tree {
+	flex-wrap: wrap;
+}
+#tree .branch {
+	flex: 1 1 210px;
+}
+#tree:has(.branch:nth-child(6)) {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+}
+#tree:has(.branch:nth-child(6)) .branch:after {
+	display: none;
+}
+.goal {
+	overflow-wrap: anywhere;
+}
+#source {
+	max-width: 100%;
+}
+#fallback {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.branch:only-child {
+	flex-basis: 100%;
+}
+@media (min-width: 1041px) {
+	#tree:has(.branch:nth-child(5)) {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+	}
+	#tree:has(.branch:nth-child(5)) .branch:after {
+		display: none;
+	}
+}
+
+</style>
+</head>
+<body>
+<main>
+<header><h1>Mind map</h1><div class="top"><span id="source" data-start="Example · todo.md">Example · todo.md</span><label class="open">Open Markdown<input id="file" type="file" accept=".md,.txt,text/plain,text/markdown"></label></div></header>
+<div class="controls" role="group" aria-label="Filter by status">
+<button data-filter="all">All</button>
+<button data-filter="now">Now</button>
+<button data-filter="next">Next</button>
+<button data-filter="open">Open</button>
+<button data-filter="idea">Idea</button>
+<button data-filter="untagged">Untagged</button>
+<button data-filter="done">Done</button>
+<input type="search" id="query" aria-label="Search tasks and headings" placeholder="Search   /">
+<button id="expand">Expand all</button></div>
+<div class="goal" id="goal"></div>
+<div id="tree"></div>
+<p id="empty" hidden></p>
+<footer><strong id="meter" role="status"></strong><span class="hint">Edit the Markdown file to update tasks. Esc clears filters.</span></footer>
+<pre id="fallback"># Open a community garden
+
+## Planting
+### Seed trays
+- [x] Label each variety
+- [ ] Sow the first tray #now
+### Beds
+- [ ] Mark paths #next
+- [ ] Try a wildflower border #idea
+
+## Water
+### Supplies
+- [x] Find the outdoor tap
+- [ ] Check hose length #now
+- [ ] Fill the watering cans
+
+## Neighbors
+### Open day
+- [ ] Pick a Saturday #next
+- [ ] Send invitations
+### Workshop
+- [ ] Host a seed exchange #idea
+</pre>
+</main>
+<script>
+document.getElementById('fallback').hidden=true;
+const byId = (id) => document.getElementById(id);
+const search = byId("query");
+const tree = byId("tree");
+const controls = document.querySelectorAll("[data-filter]");
+let filter = "all";
+function parse(text) {
+	let title = "Mind map",
+		branch,
+		group;
+	const branches = [];
+	for (const raw of text.split(/\r?\n/)) {
+		const line = raw.trim();
+		const heading = line.match(/^(#{1,3})\s+(.+)$/);
+		if (heading) {
+			const [, level, name] = heading;
+			if (level === "#") {
+				title = name;
+				branch = group = null;
+				continue;
+			}
+			if (level === "##") {
+				branch = { name, groups: [] };
+				branches.push(branch);
+				group = null;
+				continue;
+			}
+			if (!branch) {
+				branch = { name: "Tasks", groups: [] };
+				branches.push(branch);
+			}
+			group = { name, tasks: [] };
+			branch.groups.push(group);
+			continue;
+		}
+		const match = line.match(/^-\s+\[([ xX])\]\s+(.+)$/);
+		if (!match) continue;
+		if (!branch) {
+			branch = { name: "Tasks", groups: [] };
+			branches.push(branch);
+		}
+		if (!group) {
+			group = { name: "Checklist", tasks: [] };
+			branch.groups.push(group);
+		}
+		const tag =
+			match[1] === " " && match[2].match(/^(.+?)\s+#(now|next|idea)$/);
+		group.tasks.push({
+			name: tag ? tag[1] : match[2],
+			state: tag ? tag[2] : match[1] === " " ? "open" : "done",
+		});
+	}
+	return { title, branches };
+}
+function element(tag, content = "") {
+	const node = document.createElement(tag);
+	node.textContent = content;
+	return node;
+}
+let model = parse(byId("fallback").textContent);
+function render() {
+	const term = search.value.trim().toLowerCase();
+	tree.replaceChildren();
+	byId("goal").textContent = model.title;
+	let count = 0,
+		total = 0;
+	for (const branch of model.branches) {
+		const node = element("div");
+		node.className = "branch";
+		const caption = element("h2", branch.name);
+		node.append(caption);
+		let done = 0,
+			size = 0;
+		for (const group of branch.groups) {
+			size += group.tasks.length;
+			total += group.tasks.length;
+			done += group.tasks.filter((t) => t.state === "done").length;
+			const items = group.tasks.filter(
+				(t) =>
+					(filter === "all" ||
+						(filter === "open"
+							? t.state !== "done"
+							: filter === "untagged"
+								? t.state === "open"
+								: filter === t.state)) &&
+					[branch.name, group.name, t.name]
+						.join(" ")
+						.toLowerCase()
+						.includes(term),
+			);
+			if (!items.length) continue;
+			count += items.length;
+			const active = items.some((t) => t.state === "now");
+			const details = element("details");
+			details.open = Boolean(
+				term || filter !== "all" || active || branch.groups.length === 1,
+			);
+			const summary = element("summary", group.name);
+			const badge = element("small", String(items.length));
+			if (active) {
+				badge.className = "pin";
+				badge.textContent = `Now · ${items.length}`;
+			}
+			summary.append(badge);
+			const list = element("ul");
+			list.className = "nodes";
+			for (const item of items) {
+				const leaf = element("li");
+				leaf.dataset.s = item.state;
+				leaf.append(
+					element("b", item.state === "done" ? "✓ Done" : item.state),
+					item.name,
+				);
+				list.append(leaf);
+			}
+			details.append(summary, list);
+			node.append(details);
+		}
+		caption.append(element("small", `${done}/${size} done`));
+		if (node.childElementCount > 1) tree.append(node);
+	}
+	byId("meter").textContent = `${count} of ${total} tasks`;
+	byId("empty").hidden = Boolean(count);
+	byId("empty").textContent = total
+		? "No matches. Clear the search or choose All."
+		: "No tasks. Try a line like - [ ] Buy seeds";
+	for (const c of controls)
+		c.setAttribute("aria-pressed", String(filter === c.dataset.filter));
+	byId("expand").disabled = !count;
+	updateToggle();
+}
+function updateToggle() {
+	byId("expand").textContent = tree.querySelector("details:not([open])")
+		? "Expand all"
+		: "Fold all";
+}
+byId("expand").onclick = () => {
+	const shouldOpen = Boolean(tree.querySelector("details:not([open])"));
+	for (const d of tree.querySelectorAll("details")) d.open = shouldOpen;
+	updateToggle();
+};
+tree.addEventListener("toggle", updateToggle, true);
+for (const control of controls)
+	control.onclick = () => {
+		filter = control.dataset.filter;
+		render();
+	};
+search.oninput = render;
+document.addEventListener("keydown", (ev) => {
+	if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+	if (ev.key === "/" && ev.target !== search) {
+		ev.preventDefault();
+		search.focus();
+	}
+	if (ev.key === "Escape") {
+		search.value = "";
+		filter = "all";
+		render();
+		search.focus();
+	}
+});
+function loadText(text, name) {
+	model = parse(text);
+	search.value = "";
+	filter = "all";
+	byId("source").textContent = name;
+	render();
+}
+byId("file").onchange = async (e) => {
+	const file = e.target.files[0];
+	if (!file) return;
+	try {
+		loadText(await file.text(), `${file.name} · Reopen to refresh`);
+	} catch {
+		byId("source").textContent = "Read failed. Previous map retained.";
+	}
+	e.target.value = "";
+};
+render();
+if (location.protocol === "http:" || location.protocol === "https:") {
+	fetch("./todo.md", { cache: "no-store" })
+		.then((r) => {
+			if (!r.ok) throw Error();
+			return r.text();
+		})
+		.then((text) => {
+			if (
+				byId("source").dataset.start === byId("source").textContent &&
+				/^\s*-\s+\[[ xX]\]/m.test(text)
+			)
+				loadText(text, "todo.md · Refresh to reload");
+		})
+		.catch(() => {});
+}
+
+</script>
+</body>
+</html>
