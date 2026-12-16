@@ -33,6 +33,7 @@ export class Manager {
 	help = false;
 	offset = 0;
 	rows: Row[] = [];
+	matching: Row[] = [];
 	doc: Snapshot;
 	constructor(doc: Snapshot, filter: Filter = "all") {
 		this.filter = filter;
@@ -44,12 +45,12 @@ export class Manager {
 	}
 	refresh(target = this.selected?.line) {
 		const rows = this.doc.rows;
+		this.matching = rows.filter((r) => matches(r, this.filter, this.query));
 		const visible = new Set<number>();
-		for (const r of rows)
-			if (matches(r, this.filter, this.query)) {
-				visible.add(r.line);
-				for (const parent of r.parents) visible.add(parent);
-			}
+		for (const r of this.matching) {
+			visible.add(r.line);
+			for (const parent of r.parents) visible.add(parent);
+		}
 		this.rows = rows.filter(
 			(r) =>
 				(visible.has(r.line) || (!this.query && this.filter === "all")) &&
@@ -166,16 +167,61 @@ export class Manager {
 			return t + " ".repeat(Math.max(0, w - visibleWidth(t)));
 		};
 		const row = this.selected;
-		const split = width >= 72 && !this.detail;
-		const left = split ? Math.min(52, Math.floor(width * 0.45)) : width;
+		const split = width >= 72 && !this.detail && !this.help;
+		const left = split ? Math.min(88, Math.floor(width * 0.45)) : width;
 		const right = split ? width - left - 3 : width;
-		const h = Math.max(1, height - 3);
-		const tasks = this.doc.rows.filter((r) => r.status !== "group");
+		const columns = (tree: string, details: string) =>
+			split
+				? fit(tree, left) + ink("edge", " │ ") + limit(details, right)
+				: limit(tree);
 		const count = (items: Row[]) =>
 			`${items.filter((r) => r.status === "done").length}/${items.length}`;
-		const title =
-			ink("heading", `Map · ${this.filter} · ${count(tasks)} done`) +
-			`  ${this.doc.title}`;
+		const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+		const shortcut = (key: string, action: string) =>
+			ink("heading", key) + ink("body", ` ${action}`);
+		const total = this.matching.length;
+		const summary =
+			ink("heading", `Filter: ${titleCase(this.filter)}`) +
+			ink("body", ` · ${total} ${total === 1 ? "task" : "tasks"}`);
+		const overall = ink(
+			"body",
+			`Overall: ${count(this.doc.rows.filter((r) => r.status !== "group"))} done`,
+		);
+		const lines: string[] = [];
+		if (height >= 8) {
+			const title = ink("heading", `Map: ${this.doc.title}`);
+			const file = ink("body", `File: ${clean(this.doc.file)}`);
+			lines.push(
+				limit(
+					visibleWidth(title + file) + 4 <= width
+						? `${title}    ${file}`
+						: title,
+				),
+			);
+		}
+		if (visibleWidth(summary + overall) + 3 <= width)
+			lines.push(`${summary}   ${overall}`);
+		else {
+			lines.push(limit(summary));
+			if (height >= 7) lines.push(limit(overall));
+		}
+		if (this.query && height >= 7)
+			lines.push(limit(ink("body", `Search: ${this.query}`)));
+		const panel =
+			row?.status === "group"
+				? "Group details"
+				: row
+					? "Task details"
+					: "Details";
+		if (height >= 5)
+			lines.push(
+				this.help
+					? ink("heading", "Keys")
+					: this.detail
+						? ink("heading", panel)
+						: columns(ink("heading", "Task tree"), ink("heading", panel)),
+			);
+		const h = Math.max(1, height - lines.length - 1);
 		const help = [
 			"j/k or arrows  Move",
 			"h/l  Parent or child",
@@ -186,47 +232,35 @@ export class Manager {
 			"/  Search    f  Filter",
 			"r  Reload    Esc  Back",
 			"q  Close",
+			`File: ${clean(this.doc.file)}`,
 		];
-		const lines = [
-			limit(title),
-			limit(
-				ink(
-					"detail",
-					this.query
-						? `Search: ${this.query}`
-						: this.help
-							? "Keys"
-							: this.detail
-								? "Task details"
-								: clean(this.doc.file),
-				),
-			),
-		];
-		const selectedTasks =
-			row?.status === "group"
-				? tasks.filter(
-						(t) =>
-							t.parents.includes(row.line) &&
-							matches(t, this.filter, this.query),
-					)
-				: [];
-		const detail = row
-			? [
-					...row.path,
-					ink("heading", row.label),
-					row.status === "group"
-						? `${count(selectedTasks)} done`
-						: `${row.status} · line ${row.line}`,
-					...(row.status === "group"
-						? selectedTasks
-								.slice(0, h)
-								.map((t) => `${t.status === "done" ? "✓" : "○"} ${t.label}`)
-						: [
-								pinned === row.line ? "Pinned" : "p  Pin task",
-								"Space  Review change",
-							]),
-				]
-			: ["No matching tasks"];
+		const detail: string[] = [];
+		if (row) {
+			if (row.path.length) detail.push(ink("body", row.path.join(" › ")));
+			detail.push(ink("heading", row.label));
+			if (row.status === "group") {
+				const group = this.matching.filter((t) => t.parents.includes(row.line));
+				detail.push(
+					ink("body", `Matching: ${count(group)} done`),
+					`${shortcut("Enter", this.folded.has(row.line) ? "Expand" : "Fold")}   ${shortcut("a", "Add below")}`,
+					"",
+				);
+				for (const t of group.slice(0, h))
+					detail.push(
+						ink("body", `${t.status === "done" ? "✓" : "○"} ${t.label}`),
+					);
+			} else {
+				detail.push(
+					ink("body", `Status: ${titleCase(row.status)} · Line ${row.line}`),
+					"",
+					shortcut(
+						"Space",
+						row.status === "done" ? "Review reopening" : "Review completion",
+					),
+					`${shortcut("p", pinned === row.line ? "Unpin" : "Pin")}   ${shortcut("a", "Add below")}`,
+				);
+			}
+		}
 		const body = (this.help ? help : detail).flatMap((t) =>
 			wrapTextWithAnsi(t, right),
 		);
@@ -256,9 +290,10 @@ export class Manager {
 								: r.status === "now"
 									? "●"
 									: "○";
-				const tag = ["now", "next", "idea"].includes(r.status)
-					? ` #${r.status}`
-					: "";
+				const tag =
+					r.status !== this.filter && ["now", "next", "idea"].includes(r.status)
+						? ` #${r.status}`
+						: "";
 				const prefix = `${active ? "›" : " "} ${"  ".repeat(r.path.length)}${mark} `;
 				const role =
 					active || r.status === "now"
@@ -271,26 +306,38 @@ export class Manager {
 				label = ink(role, prefix + r.label + tag);
 			} else if (!this.rows.length && !i)
 				label = "No matches · / search · f filter";
-			lines.push(
-				split
-					? fit(label, left) + ink("edge", " │ ") + limit(body[i] ?? "", right)
-					: limit(label),
-			);
+			lines.push(columns(label, body[i] ?? ""));
 		}
-		lines.push(
-			limit(
-				ink(
-					"detail",
-					this.help
-						? "j/k scroll · Esc back"
-						: this.detail
-							? "Esc back · j/k scroll · ? keys"
-							: width < 54
-								? "? keys · / find · f filter · q quit"
-								: "j/k move  h/l fold  / find  f filter  ? keys  q quit",
-				),
-			),
-		);
+		const footer: string[] = [];
+		const hint = (key: string, action: string) => {
+			const label = shortcut(key, action);
+			if (visibleWidth([...footer, label].join("  ")) <= width)
+				footer.push(label);
+		};
+		if (this.help || this.detail) {
+			hint("Esc", "Back");
+			hint("j/k", "Scroll");
+		} else {
+			if (split) {
+				hint("j/k", "Move");
+				hint("h/l", "Fold");
+				hint("r", "Reload");
+			} else if (row)
+				hint(
+					"Enter",
+					row.status === "group"
+						? this.folded.has(row.line)
+							? "Expand"
+							: "Fold"
+						: "Details",
+				);
+			hint("?", "Keys");
+			hint("q", "Quit");
+			hint("f", "Filter");
+			hint("/", "Find");
+			if (!split) hint("j/k", "Move");
+		}
+		lines.push(footer.join("  "));
 		return lines.slice(0, height);
 	}
 }

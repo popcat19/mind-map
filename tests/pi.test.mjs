@@ -92,6 +92,33 @@ test("shared sample and heading-free tasks use the same filters", () => {
 		["open", "done"],
 	);
 });
+test("filter count ignores folding and overall progress ignores search", (t) => {
+	const m = new Manager(setup(t).doc, "now");
+	const frame = (width = 108) =>
+		m.render(width, 14, { fg: (_, s) => s }).join("\n");
+	assert.match(frame(), /Filter: Now · 1 task +Overall: 1\/2 done/);
+	assert.match(frame(), /Task tree +│ Group details/);
+	m.key("h");
+	assert.match(frame(), /1 task/);
+	assert.match(frame(), /Enter Expand/);
+	m.key("l");
+	m.key("j");
+	m.key("j");
+	assert.match(frame(), /Task details/);
+	assert.match(frame(), /Main › Small/);
+	assert.match(frame(), /Status: Now · Line 4/);
+	assert.match(frame(), /Space Review completion/);
+	assert.match(frame(44), /Enter Details.*q Quit/);
+	for (const width of [24, 32, 44, 54, 72, 108]) {
+		const footer = frame(width).split("\n").at(-1);
+		assert.match(footer, /\? Keys/);
+		assert.doesNotMatch(footer, /\.\.\.|…/);
+	}
+	m.query = "missing";
+	m.refresh();
+	assert.match(frame(32), /0 tasks\nOverall: 1\/2 done/);
+	assert.match(frame(), /Search: missing/);
+});
 test("keyboard and responsive layout preserve selection", (t) => {
 	const { doc } = setup(t);
 	const m = new Manager(doc);
@@ -265,7 +292,7 @@ test("opening filter only affects the manager and progress can be hidden", async
 		return "close";
 	};
 	await s.command("");
-	assert.match(frame, /Map · done/);
+	assert.match(frame, /Filter: Done · 1 task/);
 	assert.match(frame, /Second/);
 	assert.doesNotMatch(frame, /First/);
 	assert.equal((await s.run("list")).total, 2);
