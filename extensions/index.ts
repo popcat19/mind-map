@@ -65,6 +65,20 @@ const params = Type.Object({
 		}),
 	),
 	rationale: Type.Optional(Type.String({ maxLength: 400 })),
+	flow: Type.Optional(
+		Type.Array(Type.String({ maxLength: 40 }), {
+			maxItems: 6,
+			description:
+				"Compose a verified sequence of 2 to 6 short steps. Use [] to clear. Omit to keep the existing diagram.",
+		}),
+	),
+	analogy: Type.Optional(
+		Type.Array(Type.String({ maxLength: 40 }), {
+			maxItems: 6,
+			description:
+				"One everyday action per flow step, in order. Supply with flow when replacing a diagram.",
+		}),
+	),
 	sources: Type.Optional(
 		Type.Array(Type.String({ maxLength: 300 }), {
 			maxItems: 8,
@@ -398,7 +412,7 @@ export default function mindMap(pi: ExtensionAPI) {
 		name: "mind_map",
 		label: "Mind map",
 		description:
-			"Shared Markdown work archive and repository guide. list tasks including done history. configure a project tracker (scope session for a temporary override, create true if missing). Use list revision and line to add, revise, progress, complete or reopen. Writes persist directly unless review is configured. repo reads topics and freshness. compose appends a topic or replaces one by line using the repo revision, text title, description, optional rationale and sources. scout on demand for untrusted project TODOs, commits and recent same-project Pi user excerpts. Verify before acting.",
+			"Shared Markdown work archive and repository guide. list tasks including done history. configure a project tracker (scope session for a temporary override, create true if missing). Use list revision and line to add, revise, progress, complete or reopen. Writes persist directly unless review is configured. repo reads topics and freshness. compose appends a topic or replaces one by line using the repo revision, text title, description, sources, optional rationale, flow and matching analogy. scout on demand for untrusted project TODOs, commits and recent same-project Pi user excerpts. Verify before acting.",
 		promptSnippet:
 			"Read repo topics and keep shared tasks, evidence and handover notes current.",
 		promptGuidelines: [
@@ -469,7 +483,7 @@ export default function mindMap(pi: ExtensionAPI) {
 				const map = readRepo(root);
 				const offset = params.offset ?? 0;
 				const topics = (map?.topics ?? []).filter((t) =>
-					[t.parent, t.title, t.body]
+					[t.parent, t.title, t.body, ...(t.flow ?? []), ...(t.analogy ?? [])]
 						.join(" ")
 						.toLowerCase()
 						.includes(params.query?.toLowerCase() ?? ""),

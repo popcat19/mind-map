@@ -31,7 +31,7 @@ These viewers read lines, so checkbox examples inside fenced blocks count too. I
 Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/reload` in an open session. Tested with Pi 1.10.0. Pi supplies the runtime libraries.
 
 - `/map` opens the repo guide when `mind-map.md` exists at the nearest Git root. Otherwise it opens tasks. Outside Git the working directory acts as root.
-- Press `m` to switch between topics and tasks. `/map repo` and `/map tasks` open either view directly. In the guide use Up and Down to move, Page Up and Page Down to scroll and `r` to refresh.
+- Press `m` to switch between topics and tasks. `/map repo` and `/map tasks` open either view directly. In the guide use Up and Down to choose a branch. Enter opens the topic at full width. Scroll with Up and Down, Page Up and Page Down, or the wheel. Escape returns to the map. Press `v` for a numbered text view and `r` to refresh.
 - `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to forget the selection and return to the configured tracker.
 - `p` pins a task above the editor. Tool activity and agent updates appear there. `/map off` clears the pin. Pins reset on session changes or reload.
 
@@ -52,6 +52,17 @@ Use Left and Right to cycle filter tabs. `Shift+Tab` and `Tab` work too, as do `
 ### Keeping a repo current
 
 Keep `mind-map.md` in Git. Use `##` topics and `###` subtopics. Give each an entry point, a short explanation of the behavior, a reason for a consequential choice and links to implementation and tests. Keep work history in a separate checklist. This repo's `todo.md` is a garden example.
+
+A topic can show a short flow. Write the actual steps first and an optional everyday analogy directly below them. Each pair shares one numbered box. The diagram stacks vertically when the steps cannot fit across the screen. Without a flow, the topic keeps its original prose.
+
+~~~md
+## Hand work to the next session
+
+Flow: Read task → Save progress → Resume work
+Like: Start shift → Leave a note → Take over
+~~~
+
+For `compose`, pass `flow` as an array of 2 to 6 short labels. Optional `analogy` needs one label per step. Omit both to keep the diagram, replace both together, or use `flow: []` to remove it. Use only verified sequences. Keep labels in the reader's language. Arrows mean order, not inferred code dependencies.
 
 - `mind_map` action `repo` returns topics, source checks and a revision. Use `query` and `offset` to narrow the results. After checking the implementation, use `compose` with that revision, `text` for the title, `description`, optional `rationale` and `sources` containing repo-relative file paths. A topic line replaces that whole section up to the next heading. Omitting the line appends a topic.
 - Composed topics store short source fingerprints in Markdown comments. A changed or missing reference gets a review warning. Unchecked links have no usable fingerprint. A matching fingerprint only verifies file contents. Review the explanation before refreshing it.

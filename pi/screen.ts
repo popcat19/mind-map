@@ -101,7 +101,7 @@ export class MapScreen {
 			this.pressed = undefined;
 			const delta = event.wheelDelta ?? 0;
 			this.warning = "";
-			if (this.inRepo) this.repo?.move(delta);
+			if (this.inRepo) this.repo?.wheel(x, delta);
 			else if (this.proposed) this.offset = Math.max(0, this.offset + delta);
 			else if (!this.input) {
 				if (m.help || (m.detail && x >= m.detailStart))
@@ -131,8 +131,7 @@ export class MapScreen {
 					this.approve = target.key === "approve";
 					this.handleInput("\r");
 				} else this.handleInput(target.key);
-			} else if (this.inRepo && this.repo)
-				this.repo.move(target.row - this.repo.cursor);
+			} else if (this.inRepo && this.repo) this.repo.select(target.row);
 			else if (m.rows[target.row]) {
 				m.cursor = target.row;
 				m.detail = false;
@@ -184,14 +183,13 @@ export class MapScreen {
 				return;
 			}
 			if (this.inRepo && this.repo) {
-				if (data === "q" || matchesKey(data, "escape"))
-					return this.finish("close");
+				if (data === "q") return this.finish("close");
 				if (data === "r") {
 					const map = this.loadRepo?.();
 					if (!map) throw Error("Repo map missing.");
 					this.repo.map = map;
 					this.repo.move(0);
-				} else this.repo.key(data);
+				} else if (this.repo.key(data) === "close") return this.finish("close");
 				return;
 			}
 			const action = m.key(data);
