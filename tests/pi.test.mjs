@@ -16,6 +16,7 @@ import { filters, matches, parse, plan, readMap } from "../pi/document.ts";
 import { Manager } from "../pi/manager.ts";
 import { mapInk, readPalette } from "../pi/palette.ts";
 import { preferences } from "../pi/preferences.ts";
+import { MapScreen } from "../pi/screen.ts";
 
 const plain = { style: (s) => s };
 
@@ -178,6 +179,57 @@ test("filter count ignores folding and overall progress ignores search", (t) => 
 	m.refresh();
 	assert.match(frame(32), /0 tasks\nOverall: 1\/2 done/);
 	assert.match(frame(), /Search: missing/);
+});
+test("fold badges count filtered tasks and wide inspection keeps the tree", (t) => {
+	const m = new Manager(setup(t).doc);
+	const frame = (w) => m.render(w, 16, plain).join("\n");
+	m.key("h");
+	assert.match(frame(88), /▸ Main {2}\[2 hidden\]/);
+	assert.match(frame(24), /▸ Main \[2\]/);
+	m.key("f");
+	m.key("h");
+	assert.match(frame(88), /▸ Main {2}\[1 hidden\]/);
+	m.key("l");
+	m.key("j");
+	m.key("j");
+	m.key("\r");
+	assert.match(frame(88), /Task tree +│ › Task details/);
+	assert.doesNotMatch(frame(44), /Task tree/);
+	for (const w of [24, 32, 44, 71, 72, 108, 240])
+		for (const h of [8, 11, 16, 48]) {
+			const lines = m.render(w, h, plain);
+			assert.equal(lines.length, h);
+			assert(lines.every((s) => visibleWidth(s) <= w));
+			if (h >= 11 && w >= 32) {
+				assert(lines.some((s) => s.startsWith("╭") && s.endsWith("╮")));
+				assert(lines.some((s) => s.startsWith("╰") && s.endsWith("╯")));
+			}
+		}
+});
+test("in-map review defaults to dismiss, confirms explicitly and rejects stale edits", (t) => {
+	const s = setup(t);
+	const m = new Manager(s.doc);
+	const screen = new MapScreen(
+		m,
+		plain,
+		() => undefined,
+		() => {},
+		() => {},
+	);
+	const key = (...keys) => {
+		for (const data of keys) screen.handleInput(data);
+	};
+	key("j", "j", " ");
+	assert.match(screen.render(44, 19).join("\n"), /\[Dismiss\]/);
+	key("\r");
+	assert.equal(s.contents(), content);
+	key(" ", "\x1b[C", "\r");
+	assert.equal(s.contents(), content.replace("[ ]", "[x]"));
+	key(" ", "\x1b[C");
+	writeFileSync(s.file, "newer edit");
+	key("\r");
+	assert.equal(s.contents(), "newer edit");
+	assert.match(screen.render(80, 16).at(-1), /Map changed/);
 });
 test("keyboard and responsive layout preserve selection", (t) => {
 	const { doc } = setup(t);

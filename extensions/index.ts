@@ -17,10 +17,10 @@ import {
 	readMap,
 	type Snapshot,
 } from "../pi/document.ts";
-import { type Action, Manager } from "../pi/manager.ts";
+import { Manager } from "../pi/manager.ts";
 import { mapInk } from "../pi/palette.ts";
-
 import { expandPath, pathMemory, preferences } from "../pi/preferences.ts";
+import { openMap } from "../pi/screen.ts";
 
 const id = "mind-map";
 const StringEnum = <T extends readonly string[]>(values: T) =>
@@ -215,80 +215,22 @@ export default function mindMap(pi: ExtensionAPI) {
 					);
 					return;
 				}
-				while (true) {
-					const action = await ctx.ui.custom<Action>(
-						(tui, theme, _keys, done) => ({
-							invalidate() {},
-							render(width) {
-								const height = Math.max(3, Math.floor(tui.terminal.rows * 0.9));
-								const frame = height >= 10;
-								const lines = manager.render(
-									width,
-									frame ? height - 2 : height,
-									theme,
-									pin?.row.line,
-								);
-								const rule = mapInk(theme)("edge", "─".repeat(width));
-								return frame ? [rule, ...lines, rule] : lines;
-							},
-							handleInput(data) {
-								const result = manager.key(data);
-								if (result) done(result);
-								else tui.requestRender();
-							},
-						}),
-						{
-							overlay: true,
-							overlayOptions: { width: "100%", anchor: "center" },
-						},
-					);
-					const row = manager.selected;
-					if (action === "close" || !action) return;
-					if (action === "search") {
-						const value = await ctx.ui.input(
-							"Filter tasks and headings",
-							"Leave empty to clear",
-						);
-						if (value !== undefined) {
-							manager.query = clean(value);
-							manager.folded.clear();
-							manager.detail = false;
-							manager.refresh();
-						}
-						continue;
+				const action = await openMap(
+					ctx,
+					manager,
+					() => pin?.row.line,
+					(doc) => sync(ctx, doc),
+				);
+				const row = manager.selected;
+				if (action === "pin" && row) {
+					const latest = readMap(requested);
+					if (latest.revision !== manager.doc.revision)
+						throw Error("Map changed. Reopen it before pinning.");
+					if (pin?.row.line === row.line) clear(ctx);
+					else {
+						pin = { doc: latest, row, note: "" };
+						paint(ctx);
 					}
-					if (action === "pin" && row) {
-						const latest = readMap(requested);
-						if (latest.revision !== manager.doc.revision)
-							throw Error("Map changed. Reopen it before pinning.");
-						if (pin?.row.line === row.line) clear(ctx);
-						else {
-							pin = { doc: latest, row, note: "" };
-							paint(ctx);
-						}
-						return;
-					}
-					if (action === "add") {
-						const text = await ctx.ui.input(
-							"New task",
-							"Optional #now, #next or #idea",
-						);
-						if (text?.trim())
-							await review(ctx, manager.doc, {
-								action: "add",
-								text,
-								line: row?.line,
-							});
-					} else if (action === "check" && row) {
-						await review(ctx, manager.doc, {
-							action: row.status === "done" ? "reopen" : "complete",
-							line: row.line,
-						});
-					}
-					const doc = readMap(requested);
-					sync(ctx, doc);
-					if (action === "reload" || doc.revision !== manager.doc.revision)
-						manager.reload(doc);
 				}
 			} catch (e) {
 				ctx.ui.notify(clean(String(e)), "error");

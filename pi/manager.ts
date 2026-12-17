@@ -1,4 +1,4 @@
-// Purpose: Browse tasks by branch and inspect them in a responsive Pi overlay.
+// Purpose: Browse tasks by branch and inspect them in a fullscreen Pi viewport.
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import {
 	matchesKey,
@@ -41,6 +41,7 @@ export class Manager {
 	rows: Row[] = [];
 	matching: Row[] = [];
 	private lastChild = new Map<number, number>();
+	private counts = new Map<number, number>();
 	doc: Snapshot;
 	constructor(doc: Snapshot, filter: Filter = "all") {
 		this.filter = filter;
@@ -53,10 +54,14 @@ export class Manager {
 	refresh(target = this.selected?.line) {
 		const rows = this.doc.rows;
 		this.matching = rows.filter((r) => matches(r, this.filter, this.query));
+		this.counts.clear();
 		const visible = new Set<number>();
 		for (const r of this.matching) {
 			visible.add(r.line);
-			for (const parent of r.parents) visible.add(parent);
+			for (const parent of r.parents) {
+				visible.add(parent);
+				this.counts.set(parent, (this.counts.get(parent) ?? 0) + 1);
+			}
 		}
 		this.rows = rows.filter(
 			(r) =>
@@ -187,13 +192,25 @@ export class Manager {
 			return t + " ".repeat(Math.max(0, w - visibleWidth(t)));
 		};
 		const row = this.selected;
-		const split = width >= 72 && !this.detail && !this.help;
-		const left = split ? Math.min(88, Math.floor(width * 0.45)) : width;
-		const right = split ? width - left - 3 : width;
+		const split = width >= 72 && !this.help;
+		const framed = width >= 32 && height >= 11;
+		const inner = framed ? width - 4 : width;
+		const left = split ? Math.min(88, Math.floor(inner * 0.45)) : inner;
+		const right = split ? inner - left - 3 : inner;
+		const side = ink("edge", "│");
+		const box = (s: string) =>
+			framed ? `${side} ${fit(s, inner)} ${side}` : limit(s);
+		const rule = (top: boolean) => {
+			const bar = (w: number) => "─".repeat(w);
+			const center = split
+				? bar(left + 2) + (top ? "┬" : "┴") + bar(right + 2)
+				: bar(width - 2);
+			return ink("edge", (top ? "╭" : "╰") + center + (top ? "╮" : "╯"));
+		};
 		const columns = (tree: string, details: string) =>
 			split
-				? fit(tree, left) + ink("edge", " │ ") + limit(details, right)
-				: limit(tree);
+				? box(fit(tree, left) + ink("edge", " │ ") + limit(details, right))
+				: box(tree);
 		const count = (items: Row[]) =>
 			`${items.filter((r) => r.status === "done").length}/${items.length}`;
 		const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -233,15 +250,26 @@ export class Manager {
 				: row
 					? "Task details"
 					: "Details";
+		if (framed) lines.push(rule(true));
 		if (height >= 5)
 			lines.push(
 				this.help
-					? ink("heading", "Keys")
-					: this.detail
-						? ink("heading", panel)
-						: columns(ink("heading", "Task tree"), ink("heading", panel)),
+					? box(ink("heading", "?  Keys"))
+					: this.detail && !split
+						? box(ink("heading", "› Task details"))
+						: columns(
+								ink("heading", this.detail ? "  Task tree" : "› Task tree"),
+								ink("heading", this.detail ? `› ${panel}` : panel),
+							),
 			);
-		const h = Math.max(1, height - lines.length - 1);
+		if (framed)
+			lines.push(
+				ink(
+					"edge",
+					`├${split ? `${"─".repeat(left + 2)}┼${"─".repeat(right + 2)}` : "─".repeat(width - 2)}┤`,
+				),
+			);
+		const h = Math.max(1, height - lines.length - (framed ? 2 : 1));
 		const help = [
 			"j/k or arrows  Move",
 			"h/l  Parent or child",
@@ -254,16 +282,21 @@ export class Manager {
 			"q  Close",
 			"● Now  → Next  ◇ Idea  ○ Open  ✓ Done",
 			"◆ Pinned  › Selected",
+			"▸ Folded  ▾ Expanded  [n] Hidden tasks",
 			`File: ${clean(this.doc.file)}`,
 		];
 		const detail: string[] = [];
 		if (row) {
-			if (row.path.length) detail.push(ink("group", row.path.join(" › ")));
+			if (row.path.length)
+				detail.push(ink("group", `⌂ ${row.path.join(" › ")}`));
 			detail.push(ink("heading", row.label));
 			if (row.status === "group") {
 				const group = this.matching.filter((t) => t.parents.includes(row.line));
 				detail.push(
-					ink("body", `Matching: ${count(group)} done`),
+					ink(
+						"body",
+						`${this.folded.has(row.line) ? "Folded" : "Expanded"} · ${count(group)} done`,
+					),
 					`${shortcut("Enter", this.folded.has(row.line) ? "Expand" : "Fold")}   ${shortcut("a", "Add below")}`,
 					"",
 				);
@@ -271,8 +304,9 @@ export class Manager {
 					detail.push(taskMark(ink, t) + ink("body", ` ${t.label}`));
 			} else {
 				detail.push(
-					ink("body", `Status: ${titleCase(row.status)} · Line ${row.line}`),
-					"",
+					taskMark(ink, row) +
+						ink("body", ` Status: ${titleCase(row.status)} · Line ${row.line}`),
+					ink("edge", "─".repeat(Math.min(36, right))),
 					shortcut(
 						"Space",
 						row.status === "done" ? "Review reopening" : "Review completion",
@@ -290,8 +324,8 @@ export class Manager {
 			Math.max(0, this.cursor - Math.floor(h / 2)),
 		);
 		for (let i = 0; i < h; i++) {
-			if (this.help || this.detail) {
-				lines.push(limit(body[i + this.offset] ?? ""));
+			if (this.help || (this.detail && !split)) {
+				lines.push(box(body[i + this.offset] ?? ""));
 				continue;
 			}
 			const r = this.rows[start + i];
@@ -306,10 +340,19 @@ export class Manager {
 							? "▸"
 							: "▾"
 						: symbols[r.status];
+				const n = this.counts.get(r.line) ?? 0;
+				const folded = group && this.folded.has(r.line);
+				const badge = folded ? (left < 30 ? ` [${n}]` : `  [${n} hidden]`) : "";
 				const tag =
 					r.status !== this.filter && ["now", "next", "idea"].includes(r.status)
 						? ` #${r.status}`
 						: "";
+				const name = badge
+					? limit(
+							r.label,
+							Math.max(1, left - visibleWidth(this.guides(r) + badge) - 4),
+						)
+					: r.label;
 				const prefix =
 					(active ? "›" : " ") +
 					(r.line === pinned ? "◆" : " ") +
@@ -317,7 +360,7 @@ export class Manager {
 				if (active)
 					label = ink(
 						"heading",
-						fit(`${prefix + glyph} ${r.label}${tag}`, left),
+						fit(`${prefix + glyph} ${name}${tag}${badge}`, left),
 						true,
 					);
 				else
@@ -325,12 +368,14 @@ export class Manager {
 						(r.line === pinned ? ink("pin", " ◆") : "  ") +
 						ink("edge", this.guides(r)) +
 						(group ? ink(role, glyph) : taskMark(ink, r)) +
-						ink(role, ` ${r.label}`) +
+						ink(role, ` ${name}`) +
+						(badge ? ink("key", badge) : "") +
 						(tag ? ink("detail", tag) : "");
 			} else if (!this.rows.length && !i)
 				label = "No matches · / search · f filter";
-			lines.push(columns(label, body[i] ?? ""));
+			lines.push(columns(label, body[i + this.offset] ?? ""));
 		}
+		if (framed) lines.push(rule(false));
 		const footer: string[] = [];
 		const hint = (key: string, action: string) => {
 			const label = shortcut(key, action);

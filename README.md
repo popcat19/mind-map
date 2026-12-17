@@ -29,7 +29,7 @@ Use `j/k` to move, `h/l` to fold or descend, `/` to search, `f` to filter and `r
 
 **Agent workflow** uses `mind_map` with action `list` and optional `status`, `query` or `offset`. Reuse the returned revision and line with `progress`, `complete` or `reopen`. For `add`, supply the revision, text and an optional anchor line. Refresh after edits.
 
-The tree uses branch guides, bold headings and a highlighted selection. Below 72 columns, Enter opens the selected task in one pane. Press ? for the symbol key.
+The map uses the alternate screen and restores chat on exit. Folded branches show how many matching tasks they hide. Enter focuses the detail pane and keeps the tree visible from 72 columns up. On smaller screens, Escape returns to the tree. Press `?` for the symbol key. In a review, use the left or right arrow to select Approve, then Enter to confirm. Dismiss is selected by default.
 
 With Pi themes named `pmd-*` or `system`, the tracker reads `$XDG_CONFIG_HOME/stylix/palette.json` (normally `~/.config/stylix/palette.json`) on load. Missing, invalid or opposite-mode palettes fall back to Pi theme colors. Run `/reload` after a palette change.
 
