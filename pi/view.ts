@@ -76,7 +76,7 @@ function treeLabel(
 }
 function helpLines(ink: Ink, file: string) {
 	const hint = (keys: string[], label: string) =>
-		`${keys.map((k) => ink("heading", cap(k), "surface")).join(" ")}  ${label}`;
+		`${keys.map((k) => cap(ink, k)).join(" ")}${label}`;
 	return [
 		ink("heading", "Browse"),
 		hint(["↑", "↓", "k", "j"], "Move between rows"),
@@ -84,14 +84,12 @@ function helpLines(ink: Ink, file: string) {
 		hint(["Esc"], "Return or clear search"),
 		hint(["←", "h"], "Fold or go to parent"),
 		hint(["Space"], "Fold group or review checkbox"),
-		"",
 		ink("heading", "Task actions"),
 		hint(["↑", "↓"], "Choose action"),
 		hint(["Enter"], "Use action"),
 		hint(["PgUp", "PgDn"], "Scroll text"),
 		hint(["p"], "Pin or unpin and return to chat"),
 		hint(["a"], "Add below selection"),
-		"",
 		ink("heading", "Map"),
 		hint(["f", "F"], "Next or previous filter"),
 		hint(["/"], "Search"),
@@ -192,7 +190,6 @@ export function renderMap(
 	controls.reset(width, height);
 	const split = width >= 72 && !m.help;
 	const frame = width >= 32 && height >= 11;
-	const roomy = height >= 22;
 	const margin = frame ? (width >= 150 ? 3 : 2) : 0;
 	const inner = width - margin * 2;
 	const left = split ? Math.floor((inner - 3) * 0.53) : inner;
@@ -258,7 +255,6 @@ export function renderMap(
 	}
 	if (m.query && height >= 7)
 		lines.push(truncateToWidth(ink("body", `Search: ${m.query}`), width));
-	if (roomy) lines.push("");
 	const treeTitle = m.help
 		? "Keys"
 		: `Task tree${m.rows.length ? `  ${m.cursor + 1}/${m.rows.length}` : ""}`;
@@ -303,11 +299,9 @@ export function renderMap(
 			(height >= 11 ? 2 : 1) -
 			Number(hasStatus),
 	);
-	const gap = roomy && m.rows.length * 2 <= h ? 2 : 1;
-	const visible = Math.ceil(h / gap);
 	const start = Math.min(
-		Math.max(0, m.rows.length - visible),
-		Math.max(0, m.cursor - Math.floor(visible / 2)),
+		Math.max(0, m.rows.length - h),
+		Math.max(0, m.cursor - Math.floor(h / 2)),
 	);
 	const detail: string[] = [];
 	const actions = m.options.map((o) => ({
@@ -326,7 +320,7 @@ export function renderMap(
 					`${m.folded.has(row.line) ? "Folded" : "Expanded"} · ${group.filter((t) => t.status === "done").length}/${group.length} done in view`,
 				),
 			);
-			if (group.length) detail.push("", ink("detail", "In this group"));
+			if (group.length) detail.push(ink("detail", "In this group"));
 			for (const t of group.slice(0, h))
 				detail.push(mark(ink, t) + ink("body", ` ${t.label}`));
 		} else {
@@ -335,44 +329,41 @@ export function renderMap(
 					ink("body", ` Status: ${title(row.status)} · Line ${row.line}`) +
 					(row.line === pinned ? ink("pin", "  ◆ Pinned") : ""),
 			);
-			if (roomy) detail.push("");
 			if (h >= 8) detail.push(ink("detail", "Actions"));
 		}
 	} else detail.push("No matching tasks.");
 	const body = detail.flatMap((s) => wrapTextWithAnsi(s, right));
 	const showActions =
 		!m.help && row && row.status !== "group" && (split || m.detail);
-	const step = roomy && h >= body.length + 5 ? 2 : 1;
 	const n = showActions ? Math.min(3, Math.max(0, h - (m.detail ? 0 : 3))) : 0;
-	const bodyHeight = h - (n ? (n - 1) * step + 1 : 0);
+	const bodyHeight = h - n;
 	m.offset = Math.min(m.offset, Math.max(0, body.length - bodyHeight));
 	const preview = body.slice(m.offset, m.offset + bodyHeight);
 	const first = m.detail ? Math.max(0, m.actionIndex - n + 1) : 0;
 	for (let i = first; i < first + n; i++) {
 		const o = actions[i],
 			active = m.detail && i === m.actionIndex && !blocked;
-		if (i > first && step === 2) preview.push("");
-		const w = Math.min(right, Math.max(32, Math.floor(right * 0.7)));
-		const key = cap(o.key),
-			label =
-				visibleWidth(`${key} ${o.label}`) + 3 > w
-					? o.label.split(" ")[0]
-					: o.label;
-		const line = fit(`${active ? "› " : "  "}${key} ${label}`, w);
-		controls.add(detailX, lines.length + preview.length, w, {
+		const role = active ? "heading" : "body";
+		const key = cap(ink, o.key, active);
+		const available = right - 1 - visibleWidth(key);
+		const label =
+			visibleWidth(o.label) > available ? o.label.split(" ")[0] : o.label;
+		const line = truncateToWidth(
+			ink(role, active ? "›" : " ") + key + ink(role, label),
+			right,
+		);
+		controls.add(detailX, lines.length + preview.length, visibleWidth(line), {
 			key: o.key === "Space" ? " " : o.key,
 		});
-		preview.push(
-			ink(active ? "heading" : "body", line, active ? "focus" : "surface"),
-		);
+		preview.push(line);
 	}
 	for (let i = 0; i < h; i++) {
 		if (m.help || (m.detail && !split)) {
 			lines.push(columns(preview[i] ?? "", ""));
 			continue;
 		}
-		const index = start + Math.floor(i / gap),
-			r = i % gap === 0 ? m.rows[index] : undefined;
+		const index = start + i,
+			r = m.rows[index];
 		let label = "";
 		if (r) {
 			controls.add(margin, lines.length, left, { row: index });

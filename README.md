@@ -25,9 +25,9 @@ Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/re
 
 Use `j/k` or the arrows to move. Enter or Right expands a folded group, enters an open group or opens task actions. In an empty group it starts a new task. Space folds a group or reviews a checkbox. Left folds or returns to the parent. Escape backs out of the current action, clears an active search, moves to the parent or closes the map at the root. Use `q` to return directly to chat from the tree or actions.
 
-Click a group to fold or expand it, or a task to open its actions. The wheel moves through the tree and scrolls long details, help and reviews. Click a padded shortcut such as `[ Enter ]` or its label to run the action. On wider terminals the filter counts also act as buttons. Changes still require approval.
+Click a group to fold or expand it, or a task to open its actions. The wheel moves through the tree and scrolls long details, help and reviews. Click a shortcut such as `[Enter]`, its padding or its label to run the action. On wider terminals the filter counts also act as buttons. Changes still require approval.
 
-The layout follows the terminal dimensions. Sparse trees gain row spacing when all rows fit. Set `mindMap.nerdFont` to `true` for extra heading icons with a compatible font. UTF-8 box drawing is the default.
+The layout follows the terminal dimensions. Tree rows and actions stay single-spaced at every height. Set `mindMap.nerdFont` to `true` for extra heading icons with a compatible font. UTF-8 box drawing is the default.
 
 In task details, move between actions with Up and Down. Enter runs the highlighted action. Page Up and Page Down scroll long text. Use `/` to search, `f` and `F` to cycle filters in either direction, `r` to reload and `?` for help.
 

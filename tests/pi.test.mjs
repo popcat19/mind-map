@@ -161,19 +161,19 @@ test("filter count ignores folding and overall progress ignores search", (t) => 
 	assert.match(frame(), /Task tree .*┬.*Group details/);
 	m.key("h");
 	assert.match(frame(), /1 task/);
-	assert.match(frame(), /Enter \] Expand/);
+	assert.match(frame(), /Enter\] Expand/);
 	m.key("l");
 	m.key("j");
 	m.key("j");
 	assert.match(frame(), /Task details/);
 	assert.match(frame(), /Main › Small/);
 	assert.match(frame(), /Status: Now · Line 4/);
-	assert.match(frame(), /Space \] Review completion/);
-	assert.match(frame(44), /Enter \] Details +\[ Esc \] Parent/);
-	assert.match(frame(44), /q \] Quit/);
+	assert.match(frame(), /Space\] Review completion/);
+	assert.match(frame(44), /Enter\] Details +\[Esc\] Parent/);
+	assert.match(frame(44), /q\] Quit/);
 	for (const width of [24, 32, 44, 54, 72, 108]) {
 		const footer = frame(width).split("\n").at(-1);
-		assert.match(footer, /\? \] Keys/);
+		assert.match(footer, /\?\] Keys/);
 		assert.doesNotMatch(footer, /\.\.\.|…/);
 	}
 	m.query = "missing";
@@ -225,7 +225,7 @@ test("in-map review defaults to dismiss, confirms explicitly and rejects stale e
 		for (const data of keys) screen.handleInput(data);
 	};
 	key("j", "j", " ");
-	assert.match(screen.render(44, 19).join("\n"), /\[ Dismiss \]/);
+	assert.match(screen.render(44, 19).join("\n"), /\[Dismiss\]/);
 	key("\r");
 	assert.equal(s.contents(), content);
 	key(" ", "\x1b[C", "\r");
@@ -250,23 +250,23 @@ test("focus follows the selected action and Escape backs out one level", (t) => 
 	};
 	const frame = () => screen.render(44, 19).join("\n");
 	press("\r", "\r", "\r");
-	assert.match(frame(), /› \[ Space \] Review completion/);
+	assert.match(frame(), /› \[Space\] Review completion/);
 	press("j");
-	assert.match(frame(), /› \[ p \] Pin/);
-	assert.match(frame(), /Enter \] Pin +\[ Esc \] Back/);
+	assert.match(frame(), /› \[p\] Pin/);
+	assert.match(frame(), /Enter\] Pin +\[Esc\] Back/);
 	press("k", "\r");
 	assert.match(frame(), /Review change/);
 	assert.doesNotMatch(frame(), /Choose an action|Task tree|Keys|Quit/);
 	press("\x1b");
 	assert.match(frame(), /Dismissed/);
-	assert.match(frame(), /› \[ Space \]/);
+	assert.match(frame(), /› \[Space\]/);
 	press("\x1b");
 	assert.equal(m.selected.line, 4);
-	assert.match(frame(), /Esc \] Parent/);
+	assert.match(frame(), /Esc\] Parent/);
 	press("\x1b");
 	assert.equal(m.selected.line, 3);
 	press(" ");
-	assert.match(frame(), /Enter \] Expand/);
+	assert.match(frame(), /Enter\] Expand/);
 	press("\r");
 	assert.equal(m.selected.line, 3);
 	press("\r");
@@ -300,13 +300,13 @@ test("one bright target across tree, action and review with filtered edit feedba
 	screen.handleInput("\r");
 	draw();
 	assert.equal(focus.length, 1);
-	assert.match(focus[0], /Review completion/);
+	assert.deepEqual(focus, [" [Space] "]);
 	screen.handleInput("\r");
 	draw();
-	assert.deepEqual(focus, ["[ Dismiss ]"]);
+	assert.deepEqual(focus, [" [Dismiss] "]);
 	screen.handleInput("\x1b[C");
 	draw();
-	assert.deepEqual(focus, ["[ Approve ]"]);
+	assert.deepEqual(focus, [" [Approve] "]);
 	screen.handleInput("\r");
 	assert.match(draw(), /Completed · Hidden by now filter/);
 	assert.equal(m.detail, false);
@@ -366,22 +366,57 @@ test("pointer tracks the current frame and uses the reviewed write path", (t) =>
 	assert.equal(m.selected.line, 3);
 	click(point("● First"));
 	assert(m.detail);
-	click(point("[ Space ] Review", 1));
+	click(point("[Space] Review", -1));
 	assert.equal(s.contents(), content);
-	const old = point("[ Approve ]");
+	const old = point("[Approve]");
 	screen.handleMouse({ ...old, type: "press" });
 	width = 44;
 	height = 19;
 	draw();
 	screen.handleMouse({ ...old, type: "click" });
 	assert.equal(s.contents(), content);
-	click(point("[ Dismiss ]"));
+	click(point("[Dismiss]", -1));
 	assert.equal(s.contents(), content);
-	click(point("[ Space ] Review"));
-	click(point("[ Approve ]"));
+	click(point("[Space] Review", "[Space]".length));
+	click(point("[Approve]", "[Approve]".length));
 	assert.equal(s.contents(), content.replace("[ ]", "[x]"));
-	click(point("[ f ] Filter", 7));
+	click(point("[f] Filter", 7));
 	assert.equal(m.filter, "next");
+});
+test("shortcut paint hugs the key and clicks stop after the label", (t) => {
+	const m = new Manager(setup(t).doc);
+	const surfaces = [];
+	const theme = {
+		style(text, style) {
+			if (style.bg === "selectedBg") surfaces.push(text);
+			return text;
+		},
+	};
+	m.key("j");
+	m.key("j");
+	const frame = m.render(300, 78, theme);
+	const row = frame.findIndex((line) =>
+		line.includes("[Space] Review completion"),
+	);
+	assert(row > 0);
+	assert.match(frame[row - 1], /Actions/);
+	assert.match(frame[row + 1], /\[p\] Pin/);
+	assert.match(frame[row + 2], /\[a\] Add below/);
+	for (const key of ["Space", "p", "Enter", "?"])
+		assert(surfaces.includes(` [${key}] `));
+	assert(!surfaces.some((text) => text.includes("Review completion")));
+	for (const [y, key, label, input] of [
+		[row, "Space", "Review completion", " "],
+		[frame.length - 2, "Enter", "Details", "\r"],
+	]) {
+		const value = ` [${key}] ${label}`;
+		const start = frame[y].indexOf(value);
+		assert(start >= 0);
+		const x = visibleWidth(frame[y].slice(0, start));
+		for (let i = 0; i < visibleWidth(value); i++)
+			assert.deepEqual(m.controls.at(x + i, y), { key: input });
+		assert.equal(m.controls.at(x + visibleWidth(value), y), undefined);
+	}
 });
 test("wide and dense maps use the available cells and bracket every shortcut", (t) => {
 	const s = setup(t);
@@ -396,8 +431,8 @@ test("wide and dense maps use the available cells and bracket every shortcut", (
 		const frame = m.render(width, height, plain);
 		assert.equal(frame.length, height);
 		assert(frame.every((line) => visibleWidth(line) <= width));
-		assert.match(frame.at(-2), /\[ Enter \]/);
-		assert.match(frame.at(-1), /\[ \? \]/);
+		assert.match(frame.at(-2), /\[Enter\]/);
+		assert.match(frame.at(-1), /\[\?\]/);
 		if (width >= 32)
 			assert.equal(
 				visibleWidth(frame.find((line) => line.startsWith("╭"))),
@@ -409,7 +444,7 @@ test("wide and dense maps use the available cells and bracket every shortcut", (
 	assert.equal(
 		full.findIndex((s) => s.includes("▾ Small")) -
 			full.findIndex((s) => s.includes("▾ Main")),
-		2,
+		1,
 	);
 	const dense = m.render(44, 19, plain);
 	assert.equal(

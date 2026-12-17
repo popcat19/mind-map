@@ -10,7 +10,7 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { Controls } from "./controls.ts";
+import { Controls, cap } from "./controls.ts";
 import { clean, commit, plan, readMap, type Snapshot } from "./document.ts";
 import type { Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
@@ -198,7 +198,9 @@ export class MapScreen {
 				return [warning, ...Array<string>(Math.max(0, height - 1)).fill("")];
 			}
 			const compact = inner < 60;
-			const stacked = inner < 23;
+			const dismiss = cap(ink, "Dismiss", !this.approve);
+			const approve = cap(ink, "Approve", this.approve);
+			const stacked = inner < visibleWidth(dismiss) + 1 + visibleWidth(approve);
 			const overhead = 5 + Number(compact) + Number(stacked);
 			const space = Math.max(1, height - overhead);
 			this.offset = Math.min(this.offset, Math.max(0, message.length - space));
@@ -211,16 +213,6 @@ export class MapScreen {
 			const pad = " ".repeat(Math.floor((width - w) / 2));
 			const x = pad.length + 2,
 				y = top + 2 + Math.min(message.length, space);
-			const dismiss = ink(
-				"heading",
-				"[ Dismiss ]",
-				this.approve ? "surface" : "focus",
-			);
-			const approve = ink(
-				"heading",
-				"[ Approve ]",
-				this.approve ? "focus" : "surface",
-			);
 			const actions = stacked ? [dismiss, approve] : [`${dismiss} ${approve}`];
 			this.controls.add(x, y, visibleWidth(dismiss), { key: "dismiss" });
 			this.controls.add(

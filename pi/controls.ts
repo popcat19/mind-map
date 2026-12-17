@@ -15,7 +15,8 @@ const inputs: Record<string, string> = {
 	PgUp: "\x1b[5~",
 	PgDn: "\x1b[6~",
 };
-export const cap = (key: string) => `[ ${key} ]`;
+export const cap = (ink: Ink, key: string, active = false) =>
+	ink("heading", ` [${key}] `, active ? "focus" : "surface");
 
 export class Controls {
 	private cells: { x: number; y: number; end: number; target: Target }[] = [];
@@ -48,8 +49,7 @@ export class Controls {
 		let line = "";
 		for (const [key, action] of pairs) {
 			if (!action) continue;
-			const text =
-				ink("heading", cap(key), "surface") + ink("body", ` ${action}`);
+			const text = cap(ink, key) + ink("body", action);
 			const start = visibleWidth(line) + (line ? gap : 0);
 			const size = visibleWidth(text);
 			if (start + size > width) continue;
