@@ -27,7 +27,7 @@ Use `j/k` or the arrows to move. Enter or Right expands a folded group, enters a
 
 Click a group to fold or expand it, or a task to open its actions. The wheel moves through the tree and scrolls long details, help and reviews. Click a shortcut such as `[Enter]`, its padding or its label to run the action. On wider terminals the filter counts also act as buttons. Changes still require approval.
 
-The layout follows the terminal dimensions. Tree rows and actions stay single-spaced at every height. Set `mindMap.nerdFont` to `true` for extra heading icons with a compatible font. UTF-8 box drawing is the default.
+The layout follows the terminal dimensions. Quiet bands mark top-level groups and inspector sections. Paths stay muted above bold titles. The context bar combines the current mode, feedback and common shortcuts. It wraps to two rows in narrow terminals. Search and add prompts reuse the same space. Press `?` for the full key list. Set `mindMap.nerdFont` to `true` for extra heading icons with a compatible font. UTF-8 box drawing is the default.
 
 In task details, move between actions with Up and Down. Enter runs the highlighted action. Page Up and Page Down scroll long text. Use `/` to search, `f` and `F` to cycle filters in either direction, `r` to reload and `?` for help.
 

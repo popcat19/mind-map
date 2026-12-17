@@ -109,6 +109,7 @@ test("Stylix roles respect the active appearance and foreground hierarchy", (t) 
 		bg: palette.base02,
 		bold: true,
 	});
+	assert.equal(ink("heading", "Section", "band").bg, palette.base01);
 	assert.equal(ink("group", "").fg, palette.base0D);
 	assert.equal(ink("detail", "").fg, palette.base0F);
 	assert.equal(
@@ -410,7 +411,7 @@ test("idle shortcuts stay plain and clicks stop after the label", (t) => {
 	assert(!surfaces.some((text) => text.includes("Review completion")));
 	for (const [y, key, label, input] of [
 		[row, "Space", "Review completion", " "],
-		[frame.length - 2, "Enter", "Details", "\r"],
+		[frame.length - 1, "Enter", "Details", "\r"],
 	]) {
 		const value = ` [${key}] ${label}`;
 		const start = frame[y].indexOf(value);
@@ -445,11 +446,80 @@ test("primary, pinned and disabled shortcuts keep separate roles", (t) => {
 	assert.equal(styles.get("[Space]").bg, "bright");
 	for (const key of ["[Enter]", "[p]", "[k]", "[j]"])
 		assert.equal(styles.get(key).bg, undefined);
-	const y = frame.length - 2;
+	const y = frame.length - 1;
 	const x = frame[y].indexOf("[k]");
 	assert(x > 0);
 	assert.equal(m.controls.at(x, y), undefined);
 	assert.deepEqual(m.controls.at(frame[y].indexOf("[j]"), y), { key: "j" });
+});
+test("quiet group and inspector bands separate the path from the title", (t) => {
+	const m = new Manager(setup(t).doc);
+	const spans = [];
+	const theme = {
+		colors: { mdHeading: "bright" },
+		style(text, style) {
+			spans.push({ text, style });
+			return text;
+		},
+	};
+	const draw = () => {
+		spans.length = 0;
+		return m.render(100, 24, theme);
+	};
+	const styleOf = (label) => spans.find((s) => s.text.trim() === label)?.style;
+	m.key("j");
+	draw();
+	assert.equal(styleOf("▾ Main").bg, "customMessageBg");
+	assert.equal(styleOf("In this group").bg, "customMessageBg");
+	m.key("j");
+	const frame = draw();
+	assert.equal(styleOf("Actions").bg, "customMessageBg");
+	assert.equal(styleOf("Main › Small").fg, "syntaxComment");
+	assert.equal(styleOf("First").bold, true);
+	assert.equal(spans.filter((s) => s.style.bg === "bright").length, 1);
+	const path = frame.findIndex((s) => s.includes("Main › Small"));
+	assert.match(frame[path + 1], /First/);
+	assert.match(frame[path + 2], /Status: Now/);
+	assert.match(frame[path + 3], /Actions/);
+});
+test("context bar swaps modes, feedback and prompts without moving the frame", (t) => {
+	const s = setup(t);
+	const m = new Manager(s.doc);
+	const screen = new MapScreen(
+		m,
+		plain,
+		() => undefined,
+		() => {},
+		() => {},
+	);
+	for (const width of [24, 44, 71, 72, 120]) {
+		const draw = () => screen.render(width, 19);
+		const border = () => draw().findIndex((line) => line.startsWith("╰"));
+		const bottom = border();
+		if (width >= 32) assert.equal(bottom, width < 72 ? 16 : 17);
+		screen.handleInput("?");
+		assert.match(draw().at(-1), /HELP.*\[\?\] Back/);
+		screen.handleInput("?");
+		for (const [key, label] of [
+			["/", "Find:"],
+			["a", "Add:"],
+		]) {
+			screen.handleInput(key);
+			const prompt = draw();
+			assert(prompt.at(-1).includes(label));
+			assert(!prompt.at(-1).includes("[?]"));
+			assert(prompt.every((line) => visibleWidth(line) <= width));
+			assert.equal(border(), bottom);
+			screen.handleInput("\x1b");
+			assert.match(draw().at(-1), /cancel|…/);
+		}
+		const last = draw().at(-1);
+		const x = last.indexOf("[?]");
+		assert(x >= 0);
+		assert.deepEqual(m.controls.at(x, 18), { key: "?" });
+		screen.handleInput("j");
+		assert.match(draw().at(-1), /TREE/);
+	}
 });
 test("wide and dense maps use the available cells and bracket every shortcut", (t) => {
 	const s = setup(t);
@@ -464,7 +534,8 @@ test("wide and dense maps use the available cells and bracket every shortcut", (
 		const frame = m.render(width, height, plain);
 		assert.equal(frame.length, height);
 		assert(frame.every((line) => visibleWidth(line) <= width));
-		assert.match(frame.at(-2), /\[Enter\]/);
+		assert.match(frame.at(width < 72 ? -2 : -1), /\[Enter\]/);
+		assert.match(frame.at(-1), /TREE/);
 		assert.match(frame.at(-1), /\[\?\]/);
 		if (width >= 32)
 			assert.equal(

@@ -14,6 +14,7 @@ import { Controls, cap, type Hint } from "./controls.ts";
 import { clean, commit, plan, readMap, type Snapshot } from "./document.ts";
 import type { Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
+import { barRows } from "./view.ts";
 
 type Exit = "pin" | "close";
 export class MapScreen {
@@ -285,19 +286,23 @@ export class MapScreen {
 		this.controls = this.manager.controls;
 		if (this.input) {
 			this.controls.reset(width, height);
-			if (height >= 2)
-				lines[height - 2] = this.controls.hints(
-					ink,
-					[
-						["Enter", "Submit", { primary: true }],
-						["Esc", "Cancel"],
-					],
-					0,
-					height - 2,
-					width,
-					1,
-				);
-			lines[height - 1] = this.input.render(width)[0] ?? "";
+			const split = barRows(width, height) === 2;
+			const keys: Hint[] = [
+				["Enter", "Submit", { primary: true }],
+				["Esc", "Cancel"],
+			];
+			const inputWidth = split || width < 48 ? width : width - 30;
+			const hints = this.controls.hints(
+				ink,
+				keys,
+				split ? 0 : inputWidth,
+				height - (split ? 2 : 1),
+				split ? width : width - inputWidth,
+				1,
+			);
+			if (split) lines[height - 2] = hints;
+			lines[height - 1] =
+				(this.input.render(inputWidth)[0] ?? "") + (split ? "" : hints);
 		} else if (this.warning) {
 			this.controls.clearRow(height - 1);
 			lines[height - 1] = truncateToWidth(

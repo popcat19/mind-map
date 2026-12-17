@@ -19,7 +19,7 @@ const roles = {
 	pin: ["base0C", "success"],
 } as const;
 type Role = keyof typeof roles;
-type Slot = (typeof roles)[Role][0] | "base02" | "base00";
+type Slot = (typeof roles)[Role][0] | "base02" | "base01" | "base00";
 type Palette = Record<Slot, Color>;
 
 export function readPalette(file: string): Palette | undefined {
@@ -28,6 +28,7 @@ export function readPalette(file: string): Palette | undefined {
 		const palette = {} as Palette;
 		const slots = new Set<Slot>([
 			"base00",
+			"base01",
 			"base02",
 			...Object.values(roles).map(([slot]) => slot),
 		]);
@@ -58,7 +59,11 @@ export function mapInk(theme: Theme, palette = local) {
 			? "dark"
 			: "light") === theme.appearance &&
 		(theme.name === "system" || theme.name?.startsWith("pmd-"));
-	return (role: Role, text: string, selected: boolean | "focus" = false) => {
+	return (
+		role: Role,
+		text: string,
+		selected: boolean | "focus" | "band" = false,
+	) => {
 		if (selected === "focus")
 			return theme.style(text, {
 				fg: usePalette && palette ? palette.base00 : theme.colors?.selectedBg,
@@ -68,11 +73,16 @@ export function mapInk(theme: Theme, palette = local) {
 		const [slot, token] = roles[role];
 		return theme.style(text, {
 			fg: usePalette && palette ? palette[slot] : token,
-			bg: selected
-				? usePalette && palette
-					? palette.base02
-					: "selectedBg"
-				: undefined,
+			bg:
+				selected === "band"
+					? usePalette && palette
+						? palette.base01
+						: "customMessageBg"
+					: selected
+						? usePalette && palette
+							? palette.base02
+							: "selectedBg"
+						: undefined,
 			bold: selected === true || role === "heading" || role === "key",
 		});
 	};

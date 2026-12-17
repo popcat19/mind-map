@@ -26,6 +26,9 @@ function mark(ink: Ink, r: Row) {
 	if (r.status === "group") return "";
 	return ink(r.status === "open" ? "body" : r.status, symbols[r.status]);
 }
+function band(ink: Ink, label: string, width: number) {
+	return ink("heading", fit(label, width), "band");
+}
 function treeLabel(
 	m: Manager,
 	r: Row,
@@ -65,6 +68,8 @@ function treeLabel(
 			focus ? "focus" : true,
 		);
 	}
+	if (r.status === "group" && !r.parents.length)
+		return band(ink, `  ${glyph} ${name}${badge}`, width);
 	return (
 		(r.line === pinned ? ink("pin", " ◆") : "  ") +
 		ink("edge", guide) +
@@ -94,6 +99,7 @@ function helpLines(ink: Ink, file: string) {
 		hint(["f", "F"], "Next or previous filter"),
 		hint(["/"], "Search"),
 		hint(["r"], "Reload file"),
+		hint(["?"], "Show or hide shortcuts"),
 		hint(["q"], "Return to chat"),
 		"● Now  → Next  ◇ Idea  ○ Open  ✓ Done",
 		"◆ Pinned  ▸ Folded  ▾ Expanded",
@@ -101,7 +107,10 @@ function helpLines(ink: Ink, file: string) {
 	];
 }
 
-function footer(
+export function barRows(width: number, height: number) {
+	return width < 72 && height >= 9 ? 2 : 1;
+}
+function contextBar(
 	m: Manager,
 	ink: Ink,
 	width: number,
@@ -170,23 +179,43 @@ function footer(
 					["a", "Add"],
 					...nav,
 				];
-	const common: Hint[] = m.help
-		? [
-				["?", "Back"],
-				["q", "Quit"],
-			]
-		: [
-				["?", "Keys"],
-				["q", "Quit"],
-				["f", "Filter"],
-				["/", "Find"],
-				["r", "Reload"],
-				["F", "Previous filter"],
-			];
-	const hints = (list: Hint[], y: number) =>
-		m.controls.hints(ink, list, 0, y, width, width >= 110 ? 3 : 1);
-	if (height < 11) return [hints([...primary, ...common], height - 1)];
-	return [hints(primary, height - 2), hints(common, height - 1)];
+	const mode = m.help ? "HELP" : m.detail ? "ACTION" : "TREE";
+	const split = barRows(width, height) === 2;
+	const y = height - 1;
+	const filter: Hint = ["f", "Filter"];
+	const hints: Hint[] = m.help
+		? [["q", "Quit"]]
+		: [filter, ["/", "Find"], ["q", "Quit"]];
+	const left = ink("heading", ` ${mode} `, true);
+	const help: Hint = ["?", m.help ? "Back" : "Keys"];
+	const helpWidth = visibleWidth(cap(ink, "?") + help[1]);
+	const end = Math.max(0, width - helpWidth);
+	const tail = m.controls.hints(ink, [help], end, y, width - end);
+	const prefix = visibleWidth(left) + (m.feedback ? 14 : 0) <= end ? left : "";
+	const x = visibleWidth(prefix);
+	const space = end - x;
+	const reserve = split
+		? !m.help && space >= 26
+			? visibleWidth(cap(ink, filter[0]) + filter[1])
+			: 0
+		: Math.min(32, Math.max(0, space - 14));
+	const feedback = m.feedback
+		? truncateToWidth(ink("done", ` ${m.feedback} `), space - reserve, "…")
+		: "";
+	const room = space - visibleWidth(feedback);
+	const commands = m.controls.hints(
+		ink,
+		split ? hints : [...primary, ...hints],
+		x,
+		y,
+		room,
+		split ? 0 : 1,
+	);
+	const line =
+		fit(prefix + commands, end - visibleWidth(feedback)) + feedback + tail;
+	return split
+		? [m.controls.hints(ink, primary, 0, y - 1, width, 1), line]
+		: [line];
 }
 
 export function renderMap(
@@ -303,15 +332,8 @@ export function renderMap(
 				ink("edge", "╮"),
 		);
 	} else if (height >= 5) lines.push(columns(firstTitle, secondTitle));
-	const hasStatus = height >= 13;
-	const h = Math.max(
-		1,
-		height -
-			lines.length -
-			Number(frame) -
-			(height >= 11 ? 2 : 1) -
-			Number(hasStatus),
-	);
+	const rows = barRows(width, height);
+	const h = Math.max(1, height - lines.length - Number(frame) - rows);
 	const start = Math.min(
 		Math.max(0, m.rows.length - h),
 		Math.max(0, m.cursor - Math.floor(h / 2)),
@@ -323,7 +345,7 @@ export function renderMap(
 	}));
 	if (m.help) detail.push(...helpLines(ink, m.doc.file));
 	else if (row) {
-		if (row.path.length) detail.push(ink("group", row.path.join(" › ")));
+		if (row.path.length) detail.push(ink("detail", row.path.join(" › ")));
 		detail.push(ink("heading", row.label));
 		if (row.status === "group") {
 			const group = m.matching.filter((t) => t.parents.includes(row.line));
@@ -333,7 +355,7 @@ export function renderMap(
 					`${m.folded.has(row.line) ? "Folded" : "Expanded"} · ${group.filter((t) => t.status === "done").length}/${group.length} done in view`,
 				),
 			);
-			if (group.length) detail.push(ink("detail", "In this group"));
+			if (group.length) detail.push(band(ink, " In this group", right));
 			for (const t of group.slice(0, h))
 				detail.push(mark(ink, t) + ink("body", ` ${t.label}`));
 		} else {
@@ -342,16 +364,17 @@ export function renderMap(
 					ink("body", ` Status: ${title(row.status)} · Line ${row.line}`) +
 					(row.line === pinned ? ink("pin", "  ◆ Pinned") : ""),
 			);
-			if (h >= 8) detail.push(ink("detail", "Actions"));
 		}
 	} else detail.push("No matching tasks.");
 	const body = detail.flatMap((s) => wrapTextWithAnsi(s, right));
 	const showActions =
 		!m.help && row && row.status !== "group" && (split || m.detail);
 	const n = showActions ? Math.min(3, Math.max(0, h - (m.detail ? 0 : 3))) : 0;
-	const bodyHeight = h - n;
+	const actionHeading = n > 0 && h >= 8;
+	const bodyHeight = h - n - Number(actionHeading);
 	m.offset = Math.min(m.offset, Math.max(0, body.length - bodyHeight));
 	const preview = body.slice(m.offset, m.offset + bodyHeight);
+	if (actionHeading) preview.push(band(ink, " Actions", right));
 	const first = m.detail ? Math.max(0, m.actionIndex - n + 1) : 0;
 	for (let i = first; i < first + n; i++) {
 		const o = actions[i],
@@ -395,31 +418,10 @@ export function renderMap(
 				`╰${split ? `${"─".repeat(left + margin)}┴${"─".repeat(right + margin)}` : "─".repeat(width - 2)}╯`,
 			),
 		);
-	if (hasStatus) {
-		const note = m.help
-			? "Keyboard shortcuts"
-			: m.detail
-				? "Choose an action"
-				: m.rows.length
-					? `Row ${m.cursor + 1} of ${m.rows.length}`
-					: "No matches";
+	if (blocked) lines.push(...Array<string>(rows).fill(""));
+	else
 		lines.push(
-			blocked
-				? ""
-				: truncateToWidth(
-						m.feedback
-							? ink("done", `  ${m.feedback}`)
-							: ink("detail", `  ${note}`),
-						width,
-					),
+			...contextBar(m, ink, width, height, pinned, body.length > bodyHeight),
 		);
-	}
-	lines.push(
-		...footer(m, ink, width, height, pinned, body.length > bodyHeight),
-	);
-	if (!hasStatus && m.feedback && !blocked && height >= 11) {
-		controls.clearRow(height - 1);
-		lines[height - 1] = truncateToWidth(ink("done", m.feedback), width);
-	}
 	return lines.slice(0, height);
 }
