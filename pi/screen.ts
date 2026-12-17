@@ -104,10 +104,9 @@ export class MapScreen {
 			if (this.inRepo) this.repo?.wheel(x, delta);
 			else if (this.proposed) this.offset = Math.max(0, this.offset + delta);
 			else if (!this.input) {
-				if (m.help || (m.detail && x >= m.detailStart))
+				if (m.help || x >= m.detailStart || y >= m.previewTop)
 					m.offset = Math.max(0, m.offset + delta);
 				else if (m.rows.length) {
-					m.detail = false;
 					m.offset = 0;
 					m.cursor = Math.max(0, Math.min(m.rows.length - 1, m.cursor + delta));
 					m.feedback = "";
@@ -134,9 +133,9 @@ export class MapScreen {
 			} else if (this.inRepo && this.repo) this.repo.select(target.row);
 			else if (m.rows[target.row]) {
 				m.cursor = target.row;
-				m.detail = false;
 				m.offset = 0;
-				this.handleInput(m.selected?.status === "group" ? " " : "\r");
+				m.feedback = "";
+				if (m.selected?.status === "group") this.handleInput(" ");
 			}
 			return { handled: true, render: true };
 		}

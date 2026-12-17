@@ -65,6 +65,33 @@ export class Controls {
 			(cell) => cell.y === y && cell.x <= x && x < cell.end,
 		)?.target;
 	}
+	islands(
+		ink: Ink,
+		groups: [string, Hint[]][],
+		x: number,
+		y: number,
+		width: number,
+	) {
+		let line = "";
+		const gap = width >= 65 ? "   " : "  ";
+		for (const [name, keys] of groups) {
+			const start = visibleWidth(line) + (line ? gap.length : 0);
+			const label =
+				width >= 175 && name ? ink("heading", ` ${name} `, true) : "";
+			const offset = start + visibleWidth(label);
+			const content = this.hints(
+				ink,
+				keys,
+				x + offset,
+				y,
+				width - offset - 1,
+				0,
+			);
+			if (!content) continue;
+			line += (line ? gap : "") + label + ink("body", `${content} `, "band");
+		}
+		return line;
+	}
 	hints(ink: Ink, pairs: Hint[], x: number, y: number, width: number, gap = 2) {
 		let line = "";
 		for (const [key, action, state] of pairs) {

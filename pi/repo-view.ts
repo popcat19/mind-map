@@ -185,18 +185,23 @@ export class RepoView {
 			more.push(["PgUp", "Page up"], ["PgDn", "Page down"]);
 		const tasks: Hint = ["m", "Tasks", { primary: true }];
 		const mode = ink("heading", " REPO ", true);
-		if (compact) lines.push(controls.hints(ink, main, 0, h - 2, w, 0));
+		if (compact)
+			lines.push(controls.islands(ink, [["View", main]], 0, h - 2, w));
 		lines.push(
 			warning
 				? truncateToWidth(warning, w)
 				: truncateToWidth(mode, w) +
-						controls.hints(
+						controls.islands(
 							ink,
-							[tasks, ...(compact ? [] : main), ...more],
+							[
+								["View", [tasks, ...(compact ? [] : main)]],
+								["Move", more.slice(0, 2)],
+								["Map", more.slice(2, 4)],
+								["Scroll", more.slice(4)],
+							],
 							visibleWidth(mode),
 							h - 1,
 							w - visibleWidth(mode),
-							1,
 						),
 		);
 		return lines.slice(0, h);

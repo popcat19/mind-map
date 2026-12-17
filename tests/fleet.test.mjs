@@ -235,7 +235,7 @@ test("topic updates preserve neighbors, detect source drift and drive map-first 
 	component.handleInput("j");
 	assert.match(component.render(108)[0], /2\/2/);
 	component.handleInput("m");
-	assert.match(component.render(108).join("\n"), /Task tree/);
+	assert.match(component.render(108).join("\n"), /Checklist/);
 	component.handleInput("m");
 	assert.match(component.render(108)[0], /2\/2/);
 	assert.equal(get("todo.md"), "- [ ] Inspect rendering");

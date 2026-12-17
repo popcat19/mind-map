@@ -10,7 +10,7 @@ Use /map to explore the repo. Press m to see tasks. The garden checklist in this
 Why: The map explains how things work today. The archive records what changed.
 
 [README.md](README.md) · [pi/diagram.ts](pi/diagram.ts) · [pi/repo-view.ts](pi/repo-view.ts) · [tests/diagram.test.mjs](tests/diagram.test.mjs)
-<!-- checked 2e4b7c0ec96dd045,c1c855cefe4aecbb,c2cba1b0ffb51349,302886b6b59a2c9f -->
+<!-- checked b94a5b559dac5ebc,c1c855cefe4aecbb,d7973cf42fc7e521,302886b6b59a2c9f -->
 
 ### Choose a tracker
 
@@ -22,7 +22,7 @@ Use configure to share a tracker across sessions in this checkout. Use scope ses
 Why: A session override wins. Trusted settings come before the shared choice. The usual fallback is todo.md at the Git root.
 
 [pi/preferences.ts](pi/preferences.ts) · [extensions/index.ts](extensions/index.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked 2a1047881f844715,39bc5630e290f1ce,85db3cf83c830000 -->
+<!-- checked 2a1047881f844715,39bc5630e290f1ce,9064de174e09be8d -->
 
 ## Hand work to another session
 
@@ -34,7 +34,7 @@ Use list to check the task. Use progress to record what worked, what is blocked 
 Why: The next agent gets a summary from the file. A pin only changes what you see in this session.
 
 [extensions/index.ts](extensions/index.ts) · [pi/document.ts](pi/document.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked 39bc5630e290f1ce,07c99a59a151db81,85db3cf83c830000 -->
+<!-- checked 39bc5630e290f1ce,07c99a59a151db81,9064de174e09be8d -->
 
 ### Trace a write
 
@@ -46,7 +46,7 @@ plan() prepares the edit. commit() locks the tracker and checks that the origina
 Why: Another edit can move a task. Read the list again and check its title before retrying.
 
 [pi/document.ts](pi/document.ts) · [tests/pi.test.mjs](tests/pi.test.mjs) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked 07c99a59a151db81,86ca0011275efff6,85db3cf83c830000 -->
+<!-- checked 07c99a59a151db81,56cb7c0f36d6db32,9064de174e09be8d -->
 
 ## Review a topic
 
@@ -58,7 +58,7 @@ A ! marks changed or missing files. Read the source and tests before updating th
 Why: A file can change without changing what the reader needs to know.
 
 [pi/repo.ts](pi/repo.ts) · [pi/repo-view.ts](pi/repo-view.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs) · [tests/diagram.test.mjs](tests/diagram.test.mjs)
-<!-- checked 54b24d488c9e868f,c2cba1b0ffb51349,85db3cf83c830000,302886b6b59a2c9f -->
+<!-- checked 54b24d488c9e868f,d7973cf42fc7e521,9064de174e09be8d,302886b6b59a2c9f -->
 
 ### Find missing work
 
@@ -70,19 +70,19 @@ Use scout to find TODOs, recent commits and earlier requests. Check the code and
 Why: A request may already be resolved. Matching words alone cannot tell you.
 
 [pi/scout.ts](pi/scout.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked 59af5109b29a6539,85db3cf83c830000 -->
+<!-- checked 59af5109b29a6539,9064de174e09be8d -->
 
 ## Trace a key or click
 
 Flow: Read input → Route action → Draw view
 Like: Take order → Send to cook → Serve dish
 
-MapScreen sends input to the current view, prompt or review. The renderer records the clickable area of each shortcut as it draws.
+The checklist keeps keyboard focus while details follow the selected row. Press o to switch to the folded outline or d to toggle details. MapScreen routes clicks through the same key bindings.
 
-Why: A character can occupy more than one terminal cell. Measuring cells keeps the click area aligned.
+Why: Each shortcut group has its own background. The gaps do not trigger actions. Measuring terminal cells keeps clicks aligned with wide text.
 
 [pi/screen.ts](pi/screen.ts) · [pi/manager.ts](pi/manager.ts) · [pi/view.ts](pi/view.ts) · [pi/controls.ts](pi/controls.ts) · [tests/pi.test.mjs](tests/pi.test.mjs)
-<!-- checked 60b481c25e061c6e,66d695d39b43d3f6,95798664be97b9de,a432b27a278e24d8,86ca0011275efff6 -->
+<!-- checked 2d54694ce5933725,82863a94e0ee7c2e,b309641c33473b7d,bade1d85251b5463,56cb7c0f36d6db32 -->
 
 ## Read a checklist outside Pi
 

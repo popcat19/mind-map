@@ -10,84 +10,10 @@ import { clean, matches, type Row } from "./document.ts";
 import type { Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
 
-const symbols = {
-	now: "●",
-	next: "→",
-	idea: "◇",
-	done: "✓",
-	open: "○",
-} as const;
 const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function fit(s: string, width: number) {
 	const text = truncateToWidth(s, width);
 	return text + " ".repeat(Math.max(0, width - visibleWidth(text)));
-}
-function mark(ink: Ink, r: Row) {
-	if (r.status === "group") return "";
-	return ink(r.status === "open" ? "body" : r.status, symbols[r.status]);
-}
-function band(ink: Ink, label: string, width: number) {
-	return ink("heading", fit(label, width), "band");
-}
-function gutter(line: number, digits: number) {
-	return `${String(line).padStart(digits)} `;
-}
-function stripe(ink: Ink, text: string, width: number, index: number) {
-	return index % 2 ? ink("body", fit(text, width), "stripe") : text;
-}
-function treeLabel(
-	m: Manager,
-	r: Row,
-	ink: Ink,
-	width: number,
-	digits: number,
-	index: number,
-	pinned: number | undefined,
-	blocked: boolean,
-) {
-	const number = gutter(r.line, digits);
-	const active = r === m.selected,
-		focus = active && !m.detail && !blocked;
-	const folded = r.status === "group" && m.folded.has(r.line);
-	const glyph = r.status === "group" ? (folded ? "▸" : "▾") : symbols[r.status];
-	const role =
-		r.status === "group" ? (r.parents.length ? "group" : "heading") : "body";
-	const count = m.counts.get(r.line) ?? 0;
-	const badge = folded
-		? width < 30
-			? ` [${count}]`
-			: `  [${count} hidden]`
-		: "";
-	const tag =
-		r.status !== m.filter && ["now", "next", "idea"].includes(r.status)
-			? ` #${r.status}`
-			: "";
-	const guide = m.guides(r);
-	const name = badge
-		? truncateToWidth(
-				r.label,
-				Math.max(1, width - number.length - visibleWidth(guide + badge) - 4),
-			)
-		: r.label;
-	if (active) {
-		const prefix = (focus ? "›" : " ") + (r.line === pinned ? "◆" : " ");
-		return ink(
-			"heading",
-			fit(`${number}${prefix}${guide}${glyph} ${name}${tag}${badge}`, width),
-			focus ? "focus" : true,
-		);
-	}
-	if (r.status === "group" && !r.parents.length)
-		return band(ink, `${number}  ${glyph} ${name}${badge}`, width);
-	const text =
-		ink("edge", number) +
-		(r.line === pinned ? ink("pin", " ◆") : "  ") +
-		ink("edge", guide) +
-		(r.status === "group" ? ink(role, glyph) : mark(ink, r)) +
-		ink(role, ` ${name}`) +
-		(badge ? ink("key", badge) : "") +
-		(tag ? ink("detail", tag) : "");
-	return stripe(ink, text, width, index);
 }
 function helpLines(ink: Ink, file: string) {
 	const hint = (keys: string[], label: string) =>
@@ -95,12 +21,13 @@ function helpLines(ink: Ink, file: string) {
 	return [
 		ink("heading", "Browse"),
 		hint(["↑", "↓", "k", "j"], "Move between rows"),
-		hint(["Enter"], "Expand, descend or open task details"),
+		hint(["Enter"], "Expand, descend or toggle task details"),
 		hint(["Esc"], "Back, clear search, go to parent or quit"),
 		hint(["Space"], "Fold group or review checkbox"),
 		ink("heading", "Task details"),
-		hint(["↑", "↓", "k", "j"], "Scroll text"),
-		hint(["PgUp", "PgDn"], "Scroll text"),
+		hint(["o"], "Switch reading view and outline"),
+		hint(["d"], "Show or hide the inspector"),
+		hint(["PgUp", "PgDn"], "Scroll the inspector"),
 		hint(["p"], "Pin or unpin and return to chat"),
 		hint(["a"], "Add below selection"),
 		ink("heading", "Filters"),
@@ -112,7 +39,7 @@ function helpLines(ink: Ink, file: string) {
 		hint(["r"], "Reload file"),
 		hint(["?"], "Show or hide shortcuts"),
 		hint(["q"], "Return to chat"),
-		"● Now  → Next  ◇ Idea  ○ Open  ✓ Done",
+		"[ ] Open  [x] Done  #now  #next  #idea",
 		"◆ Pinned  ▸ Folded  ▾ Expanded",
 		`File: ${clean(file)}`,
 	];
@@ -148,97 +75,267 @@ function filterStrip(
 }
 
 export function barRows(width: number, height: number) {
-	return width < 144 && height >= 9 ? 2 : 1;
+	return width < 174 && height >= 9 ? 2 : 1;
 }
+
+type Island = [string, Hint[]];
 function contextBar(
 	m: Manager,
 	ink: Ink,
 	width: number,
 	height: number,
-	actions: Hint[],
+	pinned: number | undefined,
 	scroll: boolean,
 ) {
-	const row = m.selected;
-	const mode = m.help ? "HELP" : m.detail ? "DETAIL" : "TREE";
-	const back: Hint = ["Esc", m.backLabel];
-	const primary: Hint[] = m.help ? [back] : [];
-	if (!m.help) {
-		if (!m.detail)
-			primary.push(["Enter", m.enterLabel, { primary: true }], back);
-		if (actions.length) {
-			const [review, ...others] = actions;
-			if (m.detail)
-				primary.push(
-					[review[0], review[1], { primary: true, focused: true }],
-					back,
-				);
-			else primary.push(review);
-			primary.push(...others);
-		} else {
-			if (row && m.enterLabel === "Open") primary.push(["Space", "Fold"]);
-			if (m.enterLabel !== "Add task") primary.push(["a", "Add"]);
-		}
-	}
-	const nav: Hint[] = [];
-	if (m.help || m.detail ? scroll : !!row) {
-		const browsing = !m.help && !m.detail;
-		nav.push(
-			["k", "Up", { disabled: browsing ? !m.cursor : !m.offset }],
-			["j", "Down", { disabled: browsing && m.cursor === m.rows.length - 1 }],
-		);
-	}
-	if (m.detail && scroll && !m.help)
-		nav.push(["PgUp", "Page up"], ["PgDn", "Page down"]);
+	const row = m.selected,
+		task = row && row.status !== "group";
 	const split = barRows(width, height) === 2;
-	const y = height - 1;
-	const filter: Hint = ["→", "Next filter"];
-	const hints: Hint[] = m.help
-		? [["q", "Quit"]]
+	const edit: Hint[] = [];
+	if (task)
+		edit.push(
+			["Space", "Review", { primary: true }],
+			[
+				"p",
+				row.line === pinned ? "Unpin" : "Pin",
+				{ selected: row.line === pinned },
+			],
+		);
+	else if (row) {
+		edit.push(["Enter", m.enterLabel, { primary: true }]);
+		if (m.enterLabel === "Open") edit.push(["Space", "Fold"]);
+	}
+	if (m.enterLabel !== "Add task") edit.push(["a", "Add"]);
+	const view: Hint[] = [
+		["o", m.outline ? "Read" : "Outline"],
+		["d", m.showPreview ? "Hide details" : "Details"],
+	];
+	if (m.hasRepo) view.push(["m", "Repo"]);
+	const move: Hint[] = [
+		["k", "Up", { disabled: m.help ? !m.offset : !m.cursor }],
+		["j", "Down", { disabled: !m.help && m.cursor >= m.rows.length - 1 }],
+	];
+	if (scroll && !m.help) move.push(["PgUp", "Page up"], ["PgDn", "Page down"]);
+	const primary: Island[] = m.help
+		? [["Move", move]]
 		: [
-				["←", "Prev filter"],
-				filter,
-				["/", "Find"],
-				["r", "Reload"],
-				["q", "Quit"],
+				[task ? "Task" : "Group", edit],
+				["View", view],
+				["Move", move],
 			];
-	if (m.hasRepo && !m.help) hints.unshift(["m", "Repo"]);
-	if (split && width < 64) hints.unshift(...primary.splice(2));
-	primary.push(...nav);
-	const left = ink("heading", ` ${mode} `, true);
-	const help: Hint = ["?", m.help ? "Back" : "Keys"];
-	const helpWidth = visibleWidth(cap(ink, "?") + help[1]);
-	const end = Math.max(0, width - helpWidth);
-	const tail = m.controls.hints(ink, [help], end, y, width - end);
-	const prefix = visibleWidth(left) + (m.feedback ? 14 : 0) <= end ? left : "";
-	const x = visibleWidth(prefix);
-	const space = end - x;
-	const reserve = split
-		? !m.help && space >= 26
-			? visibleWidth(cap(ink, filter[0]) + filter[1])
-			: 0
-		: Math.min(actions.length ? 80 : 32, Math.max(0, space - 14));
+	const secondary: Island[] = m.help
+		? []
+		: [
+				[
+					"Filter",
+					[
+						["←", "Prev filter"],
+						["→", "Next filter"],
+						["/", "Find"],
+					],
+				],
+			];
+	secondary.push([
+		"Map",
+		m.help
+			? [
+					["Esc", "Back"],
+					["q", "Quit"],
+				]
+			: [
+					["r", "Reload"],
+					["Esc", m.backLabel],
+					...(m.backLabel !== "Quit" ? [["q", "Quit"] as Hint] : []),
+				],
+	]);
+	const y = height - 1;
+	const mode = ink(
+		"heading",
+		m.help ? " HELP " : m.outline ? " OUTLINE " : " READ ",
+		true,
+	);
+	if (split && !m.help && width < 65) {
+		secondary.unshift(["View", view]);
+		primary.splice(1, 1);
+	}
+	const tailWidth = Math.min(width, 10);
+	const end = width - tailWidth;
+	const tail = m.controls.islands(
+		ink,
+		[["", [["?", m.help ? "Back" : "Keys"]]]],
+		end,
+		y,
+		tailWidth,
+	);
+	const prefix = visibleWidth(mode) + (m.feedback ? 14 : 0) <= end ? mode : "";
+	const space = end - visibleWidth(prefix);
 	const feedback = m.feedback
-		? truncateToWidth(ink("done", ` ${m.feedback} `), space - reserve, "…")
+		? truncateToWidth(
+				ink("done", ` ${m.feedback} `),
+				Math.max(
+					0,
+					space - (split ? 0 : Math.min(58, Math.max(0, space - 14))),
+				),
+				"…",
+			)
 		: "";
 	const room = space - visibleWidth(feedback);
-	const commands = m.controls.hints(
+	const commands = m.controls.islands(
 		ink,
-		split ? hints : [...primary, ...hints],
-		x,
+		split ? secondary : [...primary, ...secondary],
+		visibleWidth(prefix),
 		y,
 		room,
-		split ? 0 : 1,
 	);
-	const line =
-		fit(prefix + commands, end - visibleWidth(feedback)) + feedback + tail;
+	const line = prefix + fit(commands, room) + feedback + tail;
 	return split
-		? [
-				m.controls.hints(ink, primary, 0, y - 1, width, width < 64 ? 0 : 1),
-				line,
-			]
+		? [m.controls.islands(ink, primary, 0, y - 1, width), line]
 		: [line];
 }
-
+function item(
+	m: Manager,
+	r: Row,
+	ink: Ink,
+	width: number,
+	digits: number,
+	pinned: number | undefined,
+	blocked: boolean,
+) {
+	const group = r.status === "group";
+	const folded = group && m.folded.has(r.line);
+	const badge = folded
+		? width < 30
+			? ` [${m.counts.get(r.line) ?? 0}]`
+			: `  [${m.counts.get(r.line) ?? 0} hidden]`
+		: "";
+	const active = r === m.selected;
+	const guide = m.outline ? m.guides(r) : "  ".repeat(r.parents.length);
+	const number = String(r.line).padStart(digits);
+	const prefix =
+		number +
+		" " +
+		(active && !blocked ? "›" : " ") +
+		(r.line === pinned ? "◆" : " ") +
+		guide;
+	const glyph = group
+		? folded
+			? "▸"
+			: "▾"
+		: r.status === "done"
+			? "[x]"
+			: "[ ]";
+	const tag =
+		r.status === "now" || r.status === "next" || r.status === "idea"
+			? ` #${r.status}`
+			: "";
+	const indent = visibleWidth(prefix + glyph) + 1;
+	const name = r.label + tag + badge;
+	const parts = m.outline
+		? [truncateToWidth(name, Math.max(1, width - indent))]
+		: wrapTextWithAnsi(name, Math.max(1, width - indent));
+	return parts.map((part, i) => {
+		const lead = i ? " ".repeat(indent) : `${prefix + glyph} `;
+		if (active)
+			return ink(
+				"heading",
+				truncateToWidth(lead + part, width),
+				blocked ? true : "focus",
+			);
+		const role = group
+			? r.parents.length
+				? "group"
+				: "heading"
+			: r.status === "done"
+				? "edge"
+				: "body";
+		const mark =
+			r.status === "group" ? role : r.status === "open" ? "edge" : r.status;
+		const text = i ? lead : `${ink("edge", prefix) + ink(mark, glyph)} `;
+		const suffix = tag && part.endsWith(tag) ? tag : "";
+		const label = suffix ? part.slice(0, -suffix.length) : part;
+		return truncateToWidth(
+			text + ink(role, label) + (suffix ? ink(mark, suffix) : ""),
+			width,
+		);
+	});
+}
+function checklist(
+	m: Manager,
+	ink: Ink,
+	width: number,
+	height: number,
+	pinned: number | undefined,
+	blocked: boolean,
+) {
+	if (!m.rows.length)
+		return [{ text: truncateToWidth("No matches", width), index: -1 }];
+	const digits = String(m.doc.rows.at(-1)?.line ?? 1).length;
+	const draw = (index: number) => {
+		const row = m.rows[index];
+		const lines = item(m, row, ink, width, digits, pinned, blocked)
+			.slice(0, height)
+			.map((text) => ({ text, index }));
+		if (!m.outline && index && row.status === "group")
+			lines.unshift({ text: "", index: -1 });
+		return lines;
+	};
+	const selected = draw(m.cursor);
+	const before = [];
+	for (let i = m.cursor - 1; i >= 0 && before.length < height; i--)
+		before.unshift(...draw(i));
+	const after = [];
+	for (let i = m.cursor + 1; i < m.rows.length && after.length < height; i++)
+		after.push(...draw(i));
+	const content = [...before, ...selected, ...after];
+	const start = Math.max(
+		0,
+		Math.min(
+			content.length - height,
+			before.length -
+				Math.floor(Math.max(0, height - selected.length) / 2) +
+				(selected[0].index < 0 && selected.length > height ? 1 : 0),
+		),
+	);
+	return content.slice(start, start + height);
+}
+function inspector(m: Manager, ink: Ink, width: number, pinned?: number) {
+	const row = m.selected;
+	if (!row) return [];
+	const lines: string[] = [];
+	if (row.path.length) lines.push(ink("detail", row.path.join(" › ")));
+	if (row.status === "group") {
+		const group = m.matching.filter((t) => t.parents.includes(row.line));
+		const done = group.filter((t) => t.status === "done").length;
+		lines.push(
+			ink("heading", row.label),
+			"",
+			ink("body", `${done}/${group.length} done in view`),
+		);
+		for (const status of ["now", "next", "idea", "open"] as const) {
+			const count = group.filter((t) => t.status === status).length;
+			if (count)
+				lines.push(
+					ink(
+						status === "open" ? "body" : status,
+						`${String(count).padStart(2)}  ${status === "open" ? "Untagged" : title(status)}`,
+					),
+				);
+		}
+		if (m.doc.file) lines.push("", ink("detail", clean(m.doc.file)));
+	} else {
+		lines.push(
+			"",
+			ink("heading", row.label),
+			"",
+			ink("body", `Status: ${title(row.status)} · Line ${row.line}`) +
+				(row.line === pinned ? ink("pin", "  ◆ Pinned") : ""),
+		);
+		if (row.description) lines.push("", ink("body", row.description));
+		if (row.progress)
+			lines.push("", ink("detail", `Progress: ${row.progress}`));
+		if (row.evidence) lines.push("", ink("done", `Evidence: ${row.evidence}`));
+	}
+	return lines.flatMap((s) => wrapTextWithAnsi(s, width));
+}
 export function renderMap(
 	m: Manager,
 	width: number,
@@ -248,24 +345,9 @@ export function renderMap(
 	blocked = false,
 ) {
 	const ink = mapInk(theme),
-		row = m.selected,
 		controls = m.controls;
 	controls.reset(width, height);
-	const split = width >= 72 && !m.help;
-	const frame = width >= 32 && height >= 11;
-	const margin = frame ? (width >= 150 ? 3 : 2) : 0;
-	const inner = width - margin * 2;
-	const left = split ? Math.floor((inner - 3) * 0.53) : inner;
-	const right = split ? inner - left - 3 : inner;
-	const detailX = split ? margin + left + 3 : margin;
-	m.detailStart = split ? detailX - 1 : m.detail ? 0 : Infinity;
-	const side = frame ? ink("edge", "│") + " ".repeat(margin - 1) : "";
-	const end = frame ? " ".repeat(margin - 1) + ink("edge", "│") : "";
-	const columns = (a: string, b: string) =>
-		side +
-		fit(a, left) +
-		(split ? ink("edge", " │ ") + fit(b, right) : "") +
-		end;
+	m.wide = width >= 100;
 	const lines: string[] = [];
 	const total = m.matching.length;
 	const tasks = m.doc.rows.filter((r) => r.status !== "group");
@@ -291,7 +373,7 @@ export function renderMap(
 			visibleWidth(overall) -
 			(together ? visibleWidth(summary) + 3 : 0) -
 			2;
-		const size = free >= 10 ? Math.min(free, Math.ceil(width / 5)) : 0;
+		const size = free >= 10 ? Math.min(free, 30, Math.ceil(width / 5)) : 0;
 		const done = Math.round((size * complete) / Math.max(1, tasks.length));
 		const progress =
 			truncateToWidth(overall, width) +
@@ -311,133 +393,59 @@ export function renderMap(
 	}
 	if (m.query && height >= 7)
 		lines.push(truncateToWidth(ink("body", `Search: ${m.query}`), width));
-	const treeTitle = m.help
-		? "Keys"
-		: `Task tree${m.rows.length ? `  ${m.cursor + 1}/${m.rows.length}` : ""}`;
-	const panel =
-		row?.status === "group"
-			? "Group details"
-			: row
-				? "Task details"
-				: "Details";
-	const heading = (text: string, focus: boolean, icon: string) =>
-		ink(
-			"heading",
-			`${focus && !blocked ? "› " : ""}${m.nerdFont ? `${icon} ` : ""}${text}`,
-		);
-	const firstTitle =
-		m.detail && !split && !m.help
-			? heading(panel, true, "󰈙")
-			: heading(treeTitle, !m.detail || m.help, "󰙅");
-	const secondTitle = heading(panel, m.detail, "󰈙");
-	if (frame) {
-		const section = (text: string, w: number) => {
-			const label = truncateToWidth(text, w - 5);
-			return (
-				ink("edge", "─╴ ") +
-				label +
-				ink("edge", ` ╶${"─".repeat(Math.max(0, w - visibleWidth(label) - 5))}`)
-			);
-		};
-		lines.push(
-			ink("edge", "╭") +
-				section(firstTitle, split ? left + margin : width - 2) +
-				(split ? ink("edge", "┬") + section(secondTitle, right + margin) : "") +
-				ink("edge", "╮"),
-		);
-	} else if (height >= 5) lines.push(columns(firstTitle, secondTitle));
+
 	const rows = barRows(width, height);
-	const h = Math.max(1, height - lines.length - Number(frame) - rows);
-	const start = Math.min(
-		Math.max(0, m.rows.length - h),
-		Math.max(0, m.cursor - Math.floor(h / 2)),
-	);
-	const digits = String(m.doc.rows.at(-1)?.line ?? 1).length;
-	const detail: string[] = [];
-	const groupLines: string[] = [];
-	if (m.help) detail.push(...helpLines(ink, m.doc.file));
-	else if (row) {
-		const groupRow = row.status === "group";
-		if (groupRow && m.doc.file) detail.push(ink("detail", clean(m.doc.file)));
-		if (row.path.length) detail.push(ink("detail", row.path.join(" › ")));
-		if (groupRow) {
-			detail.push(ink("heading", row.label));
-			const group = m.matching.filter((t) => t.parents.includes(row.line));
-			detail.push(
-				ink(
-					"body",
-					`${m.folded.has(row.line) ? "Folded" : "Expanded"} · ${group.filter((t) => t.status === "done").length}/${group.length} done in view`,
-				),
-			);
-			if (group.length) detail.push(band(ink, " In this group", right));
-			for (const [index, t] of group.entries()) {
-				if (groupLines.length >= h) break;
-				const prefix = `${ink("edge", gutter(t.line, digits))}${mark(ink, t)} `;
-				const indent = visibleWidth(prefix);
-				const wrapped = wrapTextWithAnsi(t.label, Math.max(1, right - indent));
-				for (const [i, line] of wrapped.entries()) {
-					const text = (i ? " ".repeat(indent) : prefix) + ink("body", line);
-					groupLines.push(stripe(ink, text, right, index));
-				}
-			}
-		} else {
-			detail.push(
-				"",
-				ink("heading", row.label),
-				"",
-				mark(ink, row) +
-					ink("body", ` Status: ${title(row.status)} · Line ${row.line}`) +
-					(row.line === pinned ? ink("pin", "  ◆ Pinned") : ""),
-			);
-			if (row.description) detail.push("", ink("body", row.description));
-			if (row.progress) detail.push(ink("detail", `Progress: ${row.progress}`));
-			if (row.evidence) detail.push(ink("done", `Evidence: ${row.evidence}`));
-		}
-	} else detail.push("No matching tasks.");
-	const body = detail
-		.flatMap((s) => wrapTextWithAnsi(s, right))
-		.concat(groupLines);
-	m.offset = Math.min(m.offset, Math.max(0, body.length - h));
-	const preview = body.slice(m.offset, m.offset + h);
-	const actions: Hint[] = [];
-	if (!blocked && !m.help && row && row.status !== "group") {
-		const selected = row.line === pinned;
-		actions.push(
-			["Space", "Review"],
-			["p", selected ? "Unpin" : "Pin", { selected }],
-			["a", "Add"],
-		);
-		if (split && body.length + 2 <= h) {
-			const y = lines.length + preview.length + 1;
-			preview.push(
-				"",
-				controls.hints(ink, actions, detailX, y, right, right < 35 ? 0 : 1),
-			);
-		}
-	}
-	for (let i = 0; i < h; i++) {
-		if (m.help || (m.detail && !split)) {
-			lines.push(columns(preview[i] ?? "", ""));
-			continue;
-		}
-		const index = start + i,
-			r = m.rows[index];
-		let label = "";
-		if (r) {
-			controls.add(margin, lines.length, left, { row: index });
-			label = treeLabel(m, r, ink, left, digits, index, pinned, blocked);
-		} else if (!m.rows.length && !i) label = "No matches";
-		lines.push(columns(label, preview[i] ?? ""));
-	}
-	if (frame)
+	const preview = m.showPreview && !m.help && !!m.selected;
+	const split = preview && m.wide;
+	const left = split
+		? Math.min(96, Math.floor(width * 0.62))
+		: Math.min(width, 108);
+	const right = split ? Math.min(64, width - left - 3) : width;
+	const panel =
+		m.selected?.status === "group" ? "Group details" : "Task details";
+	const label = m.help
+		? "Keys"
+		: `${m.nerdFont ? "󰙅 " : ""}${m.outline ? "Outline" : "Checklist"}  ${m.rows.length ? m.cursor + 1 : 0}/${m.rows.length}`;
+	const columns = (a: string, b: string) =>
+		split ? fit(a, left) + ink("edge", " │ ") + b : a;
+	if (height >= 6)
 		lines.push(
-			ink(
-				"edge",
-				`╰${split ? `${"─".repeat(left + margin)}┴${"─".repeat(right + margin)}` : "─".repeat(width - 2)}╯`,
+			columns(
+				ink("heading", truncateToWidth(label, left), "band"),
+				ink("heading", panel, "band"),
 			),
 		);
+	const room = Math.max(1, height - lines.length - rows);
+	const below =
+		preview && !split && room >= 5 ? Math.min(9, Math.floor(room / 2)) : 0;
+	const h = room - below;
+	m.detailStart = split ? left + 1 : Infinity;
+	m.previewTop = below ? lines.length + h : Infinity;
+	const body = m.help
+		? helpLines(ink, m.doc.file).flatMap((s) => wrapTextWithAnsi(s, width))
+		: split || below
+			? inspector(m, ink, right, pinned)
+			: [];
+	const size = below ? below - 1 : h;
+	m.offset = Math.min(m.offset, Math.max(0, body.length - size));
+	const detail = body.slice(m.offset, m.offset + size);
+	const list = m.help ? [] : checklist(m, ink, left, h, pinned, blocked);
+	for (let i = 0; i < h; i++) {
+		const item = list[i];
+		if (item && item.index >= 0 && !blocked)
+			controls.add(0, lines.length, left, { row: item.index });
+		lines.push(
+			m.help ? (detail[i] ?? "") : columns(item?.text ?? "", detail[i] ?? ""),
+		);
+	}
+	if (below) {
+		lines.push(ink("heading", truncateToWidth(panel, width), "band"));
+		for (let i = 0; i < size; i++) lines.push(detail[i] ?? "");
+	}
 	if (blocked) lines.push(...Array<string>(rows).fill(""));
 	else
-		lines.push(...contextBar(m, ink, width, height, actions, body.length > h));
+		lines.push(
+			...contextBar(m, ink, width, height, pinned, body.length > size),
+		);
 	return lines.slice(0, height);
 }

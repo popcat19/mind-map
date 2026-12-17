@@ -19,7 +19,17 @@ export class Manager {
 	query = "";
 	folded = new Set<number>();
 	cursor = 0;
-	detail = false;
+	outline = false;
+	preview?: boolean;
+	wide = false;
+	previewTop = Infinity;
+	get showPreview() {
+		return this.preview ?? this.wide;
+	}
+	togglePreview() {
+		this.preview = !this.showPreview;
+		this.offset = 0;
+	}
 	feedback = "";
 	help = false;
 	offset = 0;
@@ -47,9 +57,8 @@ export class Manager {
 		return this.rows[this.cursor] as Row | undefined;
 	}
 	private resetView() {
-		this.detail = false;
 		this.folded.clear();
-		if (!this.query) {
+		if (this.outline && !this.query) {
 			for (const row of this.doc.rows) {
 				for (const parent of row.parents.slice(1)) this.folded.add(parent);
 			}
@@ -122,21 +131,17 @@ export class Manager {
 				this.matching.find((r) => r.line >= line) ?? this.matching.at(-1);
 			if (nearest) this.refresh(nearest.line);
 		}
-		this.detail =
-			this.detail &&
-			this.selected?.line === line &&
-			this.selected?.status !== "group" &&
-			!!this.selected;
 	}
 	get backLabel() {
-		if (this.detail || this.help) return "Back";
+		if (this.help) return "Back";
 		if (this.query) return "Clear search";
 		return this.selected?.parents.length ? "Parent" : "Quit";
 	}
 	get enterLabel() {
 		const row = this.selected;
 		if (!row) return "";
-		if (row.status !== "group") return "Details";
+		if (row.status !== "group")
+			return this.showPreview ? "Hide details" : "Details";
 		if (this.folded.has(row.line)) return "Expand";
 		return this.lastChild.has(row.line) ? "Open" : "Add task";
 	}
@@ -154,7 +159,7 @@ export class Manager {
 		const esc = matchesKey(data, "escape"),
 			enter = matchesKey(data, "enter");
 		if (data === "q" || matchesKey(data, "ctrl+c")) return "close";
-		if ((this.help || this.detail) && (up || down)) {
+		if (this.help && (up || down)) {
 			this.offset = Math.max(0, this.offset + (down ? 1 : -1));
 			return;
 		}
@@ -171,19 +176,22 @@ export class Manager {
 			return;
 		}
 		const row = this.selected;
-		if (this.detail) {
-			if (esc) {
-				this.detail = false;
-				this.offset = 0;
-				return;
-			}
-			if (matchesKey(data, "pageUp") || matchesKey(data, "pageDown")) {
-				this.offset = Math.max(
-					0,
-					this.offset + (matchesKey(data, "pageUp") ? -4 : 4),
-				);
-				return;
-			}
+		if (data === "o") {
+			this.outline = !this.outline;
+			this.resetView();
+			return;
+		}
+		if (data === "d" || (enter && row && row.status !== "group")) {
+			this.togglePreview();
+			return;
+		}
+		if (matchesKey(data, "pageUp") || matchesKey(data, "pageDown")) {
+			if (!this.showPreview) this.togglePreview();
+			this.offset = Math.max(
+				0,
+				this.offset + (matchesKey(data, "pageUp") ? -4 : 4),
+			);
+			return;
 		}
 		if (esc) {
 			if (this.query) {
@@ -223,22 +231,23 @@ export class Manager {
 			const next = this.cursor + (down ? 1 : -1);
 			if (next < 0 || next >= this.rows.length)
 				this.feedback = up ? "First row" : "Last row";
-			else this.cursor = next;
+			else {
+				this.cursor = next;
+				this.offset = 0;
+			}
 			return;
 		}
 		if (row.status !== "group") {
 			if (data === "p") return "pin";
 			if (data === " ") return "check";
-			if (enter && !this.detail) {
-				this.detail = true;
-				this.offset = 0;
-			}
 			return;
 		}
 		const folded = this.folded.has(row.line);
 		if (enter && !folded) {
-			if (this.lastChild.has(row.line)) this.cursor++;
-			else return "add";
+			if (this.lastChild.has(row.line)) {
+				this.cursor++;
+				this.offset = 0;
+			} else return "add";
 			return;
 		}
 		if (enter || data === " ") {

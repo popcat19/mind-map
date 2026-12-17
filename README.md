@@ -24,15 +24,15 @@ Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/re
 - `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to forget the selection and return to the configured tracker.
 - `p` pins a task above the editor. Tool activity and agent updates appear there. `/map off` clears the pin. Pins reset on session changes or reload.
 
-Top-level branches start open and nested groups start folded. Search expands the groups that contain matches. Move with `j/k` or Up and Down. Enter expands a folded group, enters an open group or opens task details. In an empty group it starts a new task. Space toggles a group or reviews a checkbox. Escape leaves details, clears a search, moves to the parent or closes the map at the root. Use `q` to return directly to chat.
+Tasks open as an expanded checklist in Markdown order. Original line numbers, blank space before headings, checkboxes and inline tags keep groups easy to scan. Press `o` for a compact outline with folded subgroups. Press it again to expand the checklist. Search reveals matches in either view.
 
-Click a group to fold or expand it, or a task to open its details. The wheel moves through the tree and scrolls long details, help and reviews. Click a shortcut such as `[Enter]`, its padding or its label to run the action. Click a filter number, name or count to select it. Interactive task edits still require approval.
+Move with Up and Down or `j/k`. Enter expands a folded group, enters an open group or starts a task in an empty group. Space toggles a group or reviews a checkbox. Escape clears search, moves to the parent or closes the map at the root. Use `q` to return directly to chat.
 
-The tree and group preview follow Markdown order. The left gutter shows the original file line, including gaps after filtering or folding. Alternating backgrounds follow visible rows. The tree heading shows the current position in the filtered list.
+At 100 columns or more, a static inspector follows the selection. Groups show filtered counts and a file path. Tasks show status, notes and evidence. Use `d` to toggle details, or Enter on a task. Narrow terminals show details below the list on demand. Page Up and Page Down scroll details without moving the selection.
 
-The layout follows the terminal dimensions. Quiet bands mark top-level groups and inspector sections. Group details show the Markdown file path. The bottom bar combines the current mode, feedback and shortcuts. It wraps to two rows in narrow terminals. Search and add prompts reuse the same space. Press `?` for the full key list. Set `mindMap.nerdFont` to `true` for extra heading icons with a compatible font. UTF-8 box drawing is the default.
+Click a group to toggle it or a task to select it. The wheel moves through the list or scrolls the inspector under the pointer. Click a filter or shortcut to run it. Interactive edits still require approval.
 
-From the tree or task details, use Space to review a checkbox, `p` to pin or unpin, and `a` to add a task. Wide task panes repeat shortcuts from the bottom bar when space permits. In details, scroll with Up and Down or Page Up and Page Down. Use `/` to search, `r` to reload and `?` for help.
+The bottom bar groups task actions, view controls, movement, filters and map commands. Use `p` to pin or unpin, `a` to add, `/` to search and `r` to reload. Press `?` for the full list.
 
 Use Left and Right to cycle filter tabs. `Shift+Tab` and `Tab` work too, as do `F` and `f`. The active tab has a distinct background. Narrow terminals hide counts first, then labels, then all but the active tab. The full list stays in `?` help. Jump directly with `1` All, `2` Open, `3` Now, `4` Next, `5` Idea, `6` Done or `7` Untagged. Search and add prompts accept digits as text. In review, Tab switches between Dismiss and Approve.
 
@@ -66,17 +66,17 @@ For `compose`, pass `flow` as an array of 2 to 6 short labels. Optional `analogy
   Progress: Mouse path verified. Next check narrow terminals.
 ~~~
 
-The map uses the alternate screen and restores chat on exit. Folded branches show how many matching tasks they hide. Enter focuses the detail pane and keeps the tree visible from 72 columns up. On smaller screens, Escape returns to the tree. Press `?` for the symbol key. In a review, use the left or right arrow to select Approve, then Enter to confirm. Dismiss is selected by default.
+The map uses the alternate screen and restores chat on exit. Folded branches show how many matching tasks they hide. Press `?` for the symbol key. In a review, use the left or right arrow to select Approve, then Enter to confirm. Dismiss is selected by default.
 
 With Pi themes named `pmd-*` or `system`, the tracker reads `$XDG_CONFIG_HOME/stylix/palette.json` (normally `~/.config/stylix/palette.json`) on load. Missing, invalid or opposite-mode palettes fall back to Pi theme colors. Run `/reload` after a palette change.
 
 [PMD color roles](pi/palette.ts) use Base16 slots. Headings use base06, groups base0D, task labels base05, metadata base0F and guides base04. Keyboard focus uses base00 on base06. The inactive selection stays visible on base02. Task markers stay distinct without color.
 
-Shortcuts use [PMD glyph v1](https://dawn.wine/popcat19/project-minimalist-design/src/commit/2a42fe7c9dfce83d5cdbbc73c2937fb9075b64a0/src/ts/pmd/glyph.ts). The [local copy](vendor/pmd/glyph.ts) keeps Pi offline and independent of a PMD checkout. Only the focused brackets and key get a background. Primary actions use heading text, pinned actions use the pin color and disabled hints have no mouse target. One unpainted cell on either side keeps enabled shortcuts easy to click.
+Shortcuts use [PMD glyph v1](https://dawn.wine/popcat19/project-minimalist-design/src/commit/2a42fe7c9dfce83d5cdbbc73c2937fb9075b64a0/src/ts/pmd/glyph.ts). The [local copy](vendor/pmd/glyph.ts) keeps Pi offline and independent of a PMD checkout. Related shortcuts share a background with a gap between groups. Primary actions use heading text, pinned actions use the pin color and disabled hints have no mouse target. Key padding and labels accept clicks. Gaps between groups do not.
 
-| ● Now | → Next | ◇ Idea | ○ Open | ✓ Done | ◆ Pinned |
+| `#now` | `#next` | `#idea` | `[ ]` Open | `[x]` Done | ◆ Pinned |
 | --- | --- | --- | --- | --- | --- |
-| base0D | base09 | base0E | base05 | base0C | base0C |
+| base0D | base09 | base0E | base04 | base0C | base0C |
 
 ### Tracker preferences
 

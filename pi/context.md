@@ -1,9 +1,9 @@
 # Pi tracker
 
 - `document.ts` reads checkbox notes and commits revision-checked Markdown edits.
-- `controls.ts` pairs filter numbers with keys and measures clickable PMD glyphs.
-- `manager.ts` handles default folds, search results and filter tab navigation.
-- `view.ts` lays out filter tabs and mirrors bottom bar shortcuts in task details.
+- `controls.ts` groups clickable PMD glyphs into shortcut islands and measures their hit areas.
+- `manager.ts` keeps selection in the checklist across folding, filtering and preview changes.
+- `view.ts` lays out the reading view, folded outline, static inspector and bind bar.
 - `palette.ts` maps stripes, heading bands, selection and focus to Stylix or Pi theme colors.
 - `preferences.ts` resolves trusted settings and local path memory.
 - `repo.ts` reads and composes topic flows and checks cited files for drift.
