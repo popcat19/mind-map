@@ -1,4 +1,4 @@
-// Purpose: Keep a bounded task summary above the Pi editor while the tracker changes.
+// Purpose: Show the previous and current checklist items above the Pi editor.
 import { lstatSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
@@ -26,9 +26,14 @@ function summary(doc: Snapshot, pin?: Row) {
 		)
 			fallback = row;
 	}
-	if (pin) now.unshift(pin);
-	else if (!active && fallback) now.push(fallback);
-	return { done, total, active, rows: now.slice(0, 2) };
+	const current = pin && pin.status !== "done" ? pin : (now[0] ?? fallback);
+	const previous =
+		pin?.status === "done"
+			? pin
+			: current &&
+				doc.rows.findLast((r) => r.line < current.line && r.status === "done");
+	const other = now.find((r) => r.line !== current?.line);
+	return { done, total, active, current, previous, other };
 }
 function lines(
 	state: ReturnType<typeof summary>,
@@ -38,9 +43,13 @@ function lines(
 	pin?: Row,
 	activity = "",
 ) {
-	const { done, total, active, rows } = state;
+	const { done, total, active, current, previous, other } = state;
 	const compact = height < 12;
-	const shown = rows.slice(0, height < 18 ? 1 : 2);
+	const shown: Row[] = [];
+	if (height >= 18 && previous) shown.push(previous);
+	if (current) shown.push(current);
+	else if (previous && !shown.length) shown.push(previous);
+	if (height >= 18 && !previous && other) shown.push(other);
 	const extra = active - shown.filter((r) => r.status === "now").length;
 	const count = `${done}/${total}`;
 	const more = extra ? `  +${extra}` : "";
@@ -60,33 +69,24 @@ function lines(
 	const result = [head];
 	for (const row of shown) {
 		const pinned = row.line === pin?.line;
-		const status = pinned
-			? "◆"
-			: row.status === "open"
-				? "[ ]"
-				: `#${row.status}`;
-		const role = pinned
-			? "pin"
-			: row.status === "open" || row.status === "group"
-				? "edge"
-				: row.status;
-		const note =
-			(pinned && activity) ||
-			(row.status === "done" ? row.evidence : row.progress);
-		const prefix = `${ink(role, status)} `;
-		const left =
-			width - visibleWidth(prefix) - (compact ? visibleWidth(head) + 2 : 0);
-		const title = truncateToWidth(
-			row.label.slice(0, Math.max(0, width * 4)),
-			Math.max(0, note && left >= 26 ? Math.floor(left * 0.6) : left),
-			"…",
-		);
-		const text =
-			prefix +
-			ink("body", title) +
-			(note && left >= 26
-				? ink("detail", ` · ${note.slice(0, width * 4)}`)
-				: "");
+		const checked = row.status === "done";
+		const prefix = checked
+			? ink("done", "[x] ")
+			: ink(pinned ? "pin" : "now", "[ ] ");
+		// Completed rows retain their original trailing tag in the Markdown parser.
+		const label = checked
+			? row.label.replace(/\s+#(?:now|next|idea)$/u, "")
+			: row.label;
+		const title = ink(checked ? "edge" : "body", label.slice(0, width * 4));
+		let text = prefix + title;
+		if (pinned && activity && !compact) {
+			const room = width - visibleWidth(text) - 3;
+			if (room >= 12)
+				text += ink(
+					"detail",
+					` · ${truncateToWidth(activity, Math.min(room, 24), "…")}`,
+				);
+		}
 		if (compact) result[0] += `  ${text}`;
 		else result.push(text);
 	}

@@ -83,22 +83,80 @@ test("large trackers never wrap or occupy more than the height budget", (t) => {
 		t,
 		`## Work\n- [x] Done\n${Array.from({ length: 1000 }, (_, i) => `- [ ] Item ${i}${" 界".repeat(75)} #now`).join("\n")}`,
 	);
-	assert.match(s.draw()[0], /1\/1001 done +\+998/);
+	assert.match(s.draw()[0], /1\/1001 done +\+999/);
 	for (const h of [8, 11, 12, 17, 18, 24, 80])
 		for (const w of [1, 3, 8, 17, 22, 32, 47, 48, 79, 120, 300]) {
 			const lines = s.draw(w, h);
 			assert.equal(lines.length, h < 12 ? 1 : h < 18 ? 2 : 3);
 			for (const line of lines) assert(visibleWidth(line) <= w);
-			if (w >= 48) assert.match(lines[0], h < 18 ? /\+999/ : /\+998/);
+			if (w >= 48) assert.match(lines[0], /\+999/);
 		}
-	assert.match(s.draw(80, 11)[0], /#now Item 0/);
+	assert.match(s.draw(80, 11)[0], /\[ \] Item 0/);
+	assert.equal(s.draw()[1], "[x] Done");
+});
+test("nearest earlier completion precedes the current task without status tags", async (t) => {
+	const s = tracker(
+		t,
+		[
+			"- [x] Older #idea",
+			"- [x] Previous #now",
+			"- [ ] Later #next",
+			"- [ ] Current #now",
+			"  Progress: A long handover",
+			"- [x] After #next",
+			"- [ ] Another #now",
+		].join("\n"),
+	);
+	assert.deepEqual(s.draw().slice(1), ["[x] Previous", "[ ] Current"]);
+	assert.match(s.draw()[0], /\+1/);
+	assert.deepEqual(s.draw(70, 17).slice(1), ["[ ] Current"]);
+	assert.match(s.draw(70, 11)[0], /\[ \] Current$/);
+	const { revision } = await s.run("list");
+	await s.run("progress", {
+		revision,
+		line: 3,
+		text: "Keep this note in details",
+	});
+	assert.deepEqual(s.draw().slice(1), ["[x] Previous", "[ ] Later"]);
+	assert.match(s.draw()[0], /\+2/);
+	assert.deepEqual(s.draw(70, 12).slice(1), ["[ ] Later"]);
+	assert.match(s.draw(70, 9)[0], /\[ \] Later$/);
+	assert.match((await s.run("list")).tasks[1].label, /#now$/);
+});
+test("titles share a column and long handovers stay in details", async (t) => {
+	const now = "Prepare the next batch of seed trays";
+	const pinned = "Check the same planting depth in both starter trays";
+	const s = tracker(
+		t,
+		[
+			`- [ ] ${now} #now`,
+			"  Progress: Read the handbook",
+			`- [ ] ${pinned}`,
+			"  Progress: Compare both trays with the garden handbook. Verify the spacing and depth separately before watering.",
+			"  Evidence: Local result",
+		].join("\n"),
+	);
+	await s.cmd("tasks");
+	const expected = [`[ ] ${pinned}`, `[ ] ${now}`];
+	for (const width of [60, 80, 300])
+		assert.deepEqual(s.draw(width).slice(1), expected);
+	s.event("tool_execution_start", { toolName: "read" });
+	assert.deepEqual(s.draw(60).slice(1), expected);
+	assert.deepEqual(s.draw(300).slice(1), [
+		`${expected[0]} · Running read`,
+		expected[1],
+	]);
+	s.event("tool_execution_start", { toolName: "x".repeat(200) });
+	assert(visibleWidth(s.draw(300)[1]) <= visibleWidth(expected[0]) + 27);
+	s.event("tool_execution_end");
+	assert.deepEqual(s.draw(300).slice(1), expected);
 });
 test("idle tracker follows creation, replacement, missing files and completion without repaints on unchanged ticks", (t) => {
 	const s = tracker(t, undefined, { autoTrack: false });
 	assert.deepEqual(s.draw(), []);
 	writeFileSync(s.file, "- [ ] Idea #idea\n- [ ] Other\n- [ ] Plan #next");
 	s.tick();
-	assert.match(s.draw()[1], /#next Plan/);
+	assert.equal(s.draw()[1], "[ ] Plan");
 	const n = s.changes();
 	s.tick();
 	assert.equal(s.changes(), n);
@@ -108,7 +166,7 @@ test("idle tracker follows creation, replacement, missing files and completion w
 		s.tick();
 	};
 	replace("- [ ] Live #now\n  Progress: check it");
-	assert.match(s.draw()[1], /Live · check it/);
+	assert.equal(s.draw()[1], "[ ] Live");
 	replace("- [x] Live");
 	assert.equal(s.draw().length, 1);
 	assert.match(s.draw()[0], /1\/1 done/);
@@ -124,23 +182,24 @@ test("pin takes priority, follows shifts and unpins back to the overview", async
 	const s = tracker(t, "- [ ] First #now\n- [ ] Focus\n- [ ] Third #now");
 	await s.cmd("tasks");
 	await s.cmd("on");
-	assert.match(s.draw()[1], /◆ Focus/);
+	assert.deepEqual(s.draw().slice(1), ["[ ] Focus", "[ ] First"]);
 	assert.match(s.draw()[0], /\+1/);
 	await s.cmd("tasks");
-	assert.match(s.draw()[1], /#now First/);
+	assert.equal(s.draw()[1], "[ ] First");
 	const { revision } = await s.run("list");
 	await s.run("progress", { revision, line: 2, text: "Next: verify" });
-	assert.match(s.draw()[1], /◆ Focus · Next: verify/);
+	assert.equal(s.draw()[1], "[ ] Focus");
+	assert.equal((await s.run("list")).tasks[1].progress, "Next: verify");
 	s.event("tool_execution_start", { toolName: "read" });
 	assert.match(s.draw()[1], /Running read/);
 	s.event("tool_execution_end");
-	assert.match(s.draw()[1], /Next: verify/);
+	assert.equal(s.draw()[1], "[ ] Focus");
 	writeFileSync(
 		s.file,
 		"- [ ] Before\n- [ ] Focus #now\n- [ ] Extra #now\n- [ ] More #now",
 	);
 	s.tick();
-	assert.match(s.draw()[1], /◆ Focus/);
+	assert.equal(s.draw()[1], "[ ] Focus");
 	assert.equal(s.draw().filter((l) => l.includes("Focus")).length, 1);
 	const next = await s.run("add", {
 		revision: (await s.run("list")).revision,
@@ -149,7 +208,7 @@ test("pin takes priority, follows shifts and unpins back to the overview", async
 	assert.equal((await s.run("list")).pinned, 3);
 	await s.run("complete", { revision: next.revision, line: 3 });
 	assert.match(s.draw()[0], /1\/5 done/);
-	assert.match(s.draw()[1], /#now Extra/);
+	assert.deepEqual(s.draw().slice(1), ["[x] Focus", "[ ] Extra"]);
 });
 test("session off survives writes and tracker switches until on, shutdown stops polling", async (t) => {
 	const s = tracker(t, "- [ ] First");
@@ -167,7 +226,7 @@ test("session off survives writes and tracker switches until on, shutdown stops 
 	await s.cmd("on");
 	assert.match(s.draw()[1], /Other/);
 	await s.run("configure", { scope: "session" });
-	assert.match(s.draw()[1], /First · New note/);
+	assert.equal(s.draw()[1], "[ ] First");
 	s.event("session_shutdown");
 	writeFileSync(s.file, "- [ ] Replacement");
 	s.tick();

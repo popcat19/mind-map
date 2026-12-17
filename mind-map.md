@@ -10,7 +10,7 @@ Use /map to explore the repo. Press m to see tasks. The garden checklist in this
 Why: The map explains how things work today. The archive records what changed.
 
 [README.md](README.md) · [pi/diagram.ts](pi/diagram.ts) · [pi/repo-view.ts](pi/repo-view.ts) · [tests/diagram.test.mjs](tests/diagram.test.mjs)
-<!-- checked ccc964514193dd44,c1c855cefe4aecbb,d7973cf42fc7e521,302886b6b59a2c9f -->
+<!-- checked 865af56c8f39132f,c1c855cefe4aecbb,d7973cf42fc7e521,302886b6b59a2c9f -->
 
 ### Choose a tracker
 
@@ -29,12 +29,12 @@ Why: A session override wins. Trusted settings come before the shared choice. Th
 Flow: Read task → Save progress → Resume work
 Like: Start shift → Leave a note → Take over
 
-Use list to check the task. Use progress to record what worked, what is blocked and what to try next. Pi checks the tracker every second and shows up to two #now tasks above the editor. A pin takes the first slot. Use /map tasks for the full list.
+Use list to check the task. Use progress to record what worked, what is blocked and what to try next. Above the editor, Pi shows the nearest checked task before the current one in file order. A pinned open task takes priority. The widget hides tags and notes. Open /map tasks to read the full handover.
 
 Why: The next agent gets a summary from the file. A pin only changes what you see in this session.
 
 [extensions/index.ts](extensions/index.ts) · [pi/document.ts](pi/document.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs) · [pi/widget.ts](pi/widget.ts) · [tests/widget.test.mjs](tests/widget.test.mjs)
-<!-- checked beca6e5fab292359,07c99a59a151db81,9064de174e09be8d,1e57299d61bff70a,1070b95f56447f3b -->
+<!-- checked beca6e5fab292359,07c99a59a151db81,9064de174e09be8d,c4e6ae1e70dc0c9d,6f5816b249169ec8 -->
 
 ### Trace a write
 

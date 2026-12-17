@@ -22,10 +22,11 @@ Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/re
 - `/map` opens the repo guide when `mind-map.md` exists at the nearest Git root. Otherwise it opens tasks. Outside Git the working directory acts as root.
 - Press `m` to switch between topics and tasks. `/map repo` and `/map tasks` open either view directly. In the guide use Up and Down to choose a branch. Enter opens the topic at full width. Scroll with Up and Down, Page Up and Page Down, or the wheel. Escape returns to the map. Press `v` for a numbered text view and `r` to refresh.
 - `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to forget the selection and return to the configured tracker.
-- Pi shows the completion count and up to two `#now` tasks above the editor. `+N` counts additional active tasks. With no active task, the widget shows one open task, preferring `#next`. Completed lists use one line. Empty or missing trackers use none.
-- Press `p` on a task to pin it first or unpin it. Tool activity temporarily replaces the pinned progress note. `/map off` clears the pin and hides the widget for this session. `/map on` restores it. Reloading resets both choices.
+- Above the editor, Pi shows completed and total counts, then the nearest checked task above the current task in file order and the current task. If no checked task precedes it, a second active task can fill the spare row. `+N` counts hidden active tasks.
+- Press `p` to pin or unpin a task. A pinned open task takes priority over the first `#now` task. Otherwise Pi prefers `#next` over untagged tasks and ideas. Tags stay in Markdown and the checklist. Short tool activity appears beside the pinned title when it fits.
+- `/map off` clears the pin and hides the widget for the session. `/map on` restores the widget. Reloading resets both choices.
 
-The widget checks for external changes every second. It never wraps titles or notes. It takes at most three lines, two below 18 terminal rows and one below 12. Use `/map tasks` for the full list.
+The widget checks for changes every second. It uses at most three lines. Below 18 terminal rows it keeps only the count and current task. Below 12 it combines them on one line. Completed lists collapse to the count. Empty or missing trackers use no space. For progress notes and evidence, select a task in `/map tasks` and press `d` if details are hidden.
 
 Tasks open as an expanded checklist in Markdown order. Original line numbers, blank space before headings, checkboxes and inline tags keep groups easy to scan. Press `o` for a compact outline with folded subgroups. Press it again to expand the checklist. Search reveals matches in either view.
 
