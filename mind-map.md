@@ -10,7 +10,7 @@ Use /map to explore the repo. Press m to see tasks. The garden checklist in this
 Why: The map explains how things work today. The archive records what changed.
 
 [README.md](README.md) · [pi/diagram.ts](pi/diagram.ts) · [pi/repo-view.ts](pi/repo-view.ts) · [tests/diagram.test.mjs](tests/diagram.test.mjs)
-<!-- checked b94a5b559dac5ebc,c1c855cefe4aecbb,d7973cf42fc7e521,302886b6b59a2c9f -->
+<!-- checked ccc964514193dd44,c1c855cefe4aecbb,d7973cf42fc7e521,302886b6b59a2c9f -->
 
 ### Choose a tracker
 
@@ -22,19 +22,19 @@ Use configure to share a tracker across sessions in this checkout. Use scope ses
 Why: A session override wins. Trusted settings come before the shared choice. The usual fallback is todo.md at the Git root.
 
 [pi/preferences.ts](pi/preferences.ts) · [extensions/index.ts](extensions/index.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked 2a1047881f844715,39bc5630e290f1ce,9064de174e09be8d -->
+<!-- checked 2a1047881f844715,beca6e5fab292359,9064de174e09be8d -->
 
 ## Hand work to another session
 
 Flow: Read task → Save progress → Resume work
 Like: Start shift → Leave a note → Take over
 
-Use list to check the task. Use progress to record what worked, what is blocked and what to try next.
+Use list to check the task. Use progress to record what worked, what is blocked and what to try next. Pi checks the tracker every second and shows up to two #now tasks above the editor. A pin takes the first slot. Use /map tasks for the full list.
 
 Why: The next agent gets a summary from the file. A pin only changes what you see in this session.
 
-[extensions/index.ts](extensions/index.ts) · [pi/document.ts](pi/document.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked 39bc5630e290f1ce,07c99a59a151db81,9064de174e09be8d -->
+[extensions/index.ts](extensions/index.ts) · [pi/document.ts](pi/document.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs) · [pi/widget.ts](pi/widget.ts) · [tests/widget.test.mjs](tests/widget.test.mjs)
+<!-- checked beca6e5fab292359,07c99a59a151db81,9064de174e09be8d,1e57299d61bff70a,1070b95f56447f3b -->
 
 ### Trace a write
 

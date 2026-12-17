@@ -22,7 +22,10 @@ Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/re
 - `/map` opens the repo guide when `mind-map.md` exists at the nearest Git root. Otherwise it opens tasks. Outside Git the working directory acts as root.
 - Press `m` to switch between topics and tasks. `/map repo` and `/map tasks` open either view directly. In the guide use Up and Down to choose a branch. Enter opens the topic at full width. Scroll with Up and Down, Page Up and Page Down, or the wheel. Escape returns to the map. Press `v` for a numbered text view and `r` to refresh.
 - `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to forget the selection and return to the configured tracker.
-- `p` pins a task above the editor. Tool activity and agent updates appear there. `/map off` clears the pin. Pins reset on session changes or reload.
+- Pi shows the completion count and up to two `#now` tasks above the editor. `+N` counts additional active tasks. With no active task, the widget shows one open task, preferring `#next`. Completed lists use one line. Empty or missing trackers use none.
+- Press `p` on a task to pin it first or unpin it. Tool activity temporarily replaces the pinned progress note. `/map off` clears the pin and hides the widget for this session. `/map on` restores it. Reloading resets both choices.
+
+The widget checks for external changes every second. It never wraps titles or notes. It takes at most three lines, two below 18 terminal rows and one below 12. Use `/map tasks` for the full list.
 
 Tasks open as an expanded checklist in Markdown order. Original line numbers, blank space before headings, checkboxes and inline tags keep groups easy to scan. Press `o` for a compact outline with folded subgroups. Press it again to expand the checklist. Search reveals matches in either view.
 
@@ -113,7 +116,7 @@ The manager and agent share one tracker per session. The first matching choice w
 
 Use absolute or home-relative project keys. A path can be a string or a default/termux pair. Relative files in `projects` resolve from the matched directory. Other relative files resolve from the working directory. Termux needs Android storage access for `~/storage/shared`. Run `termux-setup-storage` if needed. Missing files report an error so edits cannot silently switch trackers.
 
-Remembering `/map path` is off by default. It stores only the path under `$XDG_STATE_HOME/pi/mind-map` or `~/.local/state/pi/mind-map`. The default opening filter is all. The agent can still list all tasks. Set `showProgress` to false to hide the widget.
+Remembering `/map path` is off by default. It stores only the path under `$XDG_STATE_HOME/pi/mind-map` or `~/.local/state/pi/mind-map`. The default opening filter is all. The agent can still list all tasks. Set `showProgress` to false to disable the widget and its timer, even with `/map on`. This setting is independent of `autoTrack`.
 
 ### Extension tests
 

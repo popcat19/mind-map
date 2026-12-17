@@ -5,7 +5,7 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { Text, truncateToWidth } from "@earendil-works/pi-tui";
+import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import {
 	type Change,
@@ -30,8 +30,8 @@ import {
 import { compose, readRepo, type Topic } from "../pi/repo.ts";
 import { scout } from "../pi/scout.ts";
 import { openMap } from "../pi/screen.ts";
+import { followTracker, showTracker } from "../pi/widget.ts";
 
-const id = "mind-map";
 const StringEnum = <T extends readonly string[]>(values: T) =>
 	Type.Unsafe<T[number]>({ type: "string", enum: [...values] });
 const params = Type.Object({
@@ -174,7 +174,11 @@ async function review(
 export default function mindMap(pi: ExtensionAPI) {
 	let file: string | undefined;
 	let sessionTracker: string | undefined;
-	let pin: { doc: Snapshot; row: Row; note: string } | undefined;
+	let pin: Row | undefined;
+	let current: Snapshot | undefined;
+	let stop: (() => void) | undefined;
+	let hidden = false;
+	let activity = "";
 	let busy = false;
 	let sessionPrefs: ReturnType<typeof preferences> | undefined;
 	const config = (ctx: ExtensionContext) =>
@@ -194,38 +198,54 @@ export default function mindMap(pi: ExtensionAPI) {
 			? trackerPath(root, "todo.md")
 			: prefs.fallback;
 	}
+	function paint(ctx: ExtensionContext) {
+		if (!hidden && config(ctx).showProgress && (ctx.mode === "tui" || pin))
+			showTracker(ctx, current, pin, activity);
+	}
+	function sync(ctx: ExtensionContext, doc?: Snapshot) {
+		if (current?.revision === doc?.revision) return;
+		const old = pin;
+		if (old) {
+			const matches =
+				doc?.file === current?.file
+					? doc?.rows.filter(
+							(r) =>
+								r.status !== "group" &&
+								r.label === old.label &&
+								r.path.length === old.path.length &&
+								r.path.every((s, i) => s === old.path[i]),
+						)
+					: undefined;
+			pin =
+				matches?.length === 1 &&
+				(matches[0].status !== "done" || old.status === "done")
+					? matches[0]
+					: undefined;
+			if (!pin) {
+				activity = "";
+				if (ctx.mode !== "tui") showTracker(ctx);
+			}
+		}
+		current = doc;
+		paint(ctx);
+	}
 	function clear(ctx: ExtensionContext) {
 		pin = undefined;
-		if (ctx.hasUI) ctx.ui.setWidget(id, undefined);
+		current = undefined;
+		activity = "";
+		showTracker(ctx);
 	}
-	function paint(ctx: ExtensionContext, activity = "") {
-		const focus = pin;
-		if (!focus || !ctx.hasUI || !config(ctx).showProgress) return;
-		const { doc, row, note } = focus;
-		const items = doc.rows.filter(
-			(r) => r.status !== "group" && r.parents.at(-1) === row.parents.at(-1),
-		);
-		const heading = `${row.path.at(-1) ?? doc.title} · ${items.filter((r) => r.status === "done").length}/${items.length}`;
-		const lines = [heading, `◆ ${row.label}`, activity || note].filter(Boolean);
-		if (ctx.mode === "tui")
-			ctx.ui.setWidget(id, (_tui, theme) => ({
-				invalidate() {},
-				render(width) {
-					const ink = mapInk(theme);
-					return lines.map((s, i) =>
-						truncateToWidth(
-							ink(i === 0 ? "heading" : i === 1 ? "body" : "detail", s),
-							width,
-						),
-					);
-				},
-			}));
-		else ctx.ui.setWidget(id, lines);
+	function follow(ctx: ExtensionContext) {
+		stop?.();
+		stop = undefined;
+		if (ctx.hasUI && ctx.mode === "tui" && !hidden && config(ctx).showProgress)
+			stop = followTracker(
+				() => source(ctx),
+				(doc) => sync(ctx, doc),
+				() => current?.file,
+			);
 	}
-	function sync(ctx: ExtensionContext, doc: Snapshot) {
-		if (pin && (pin.doc.file !== doc.file || pin.doc.revision !== doc.revision))
-			clear(ctx);
-	}
+	pi.on("session_start", (_, ctx) => follow(ctx));
 	pi.on("context", (event, ctx) => {
 		if (!pi.getActiveTools().includes("mind_map")) return;
 		try {
@@ -235,12 +255,11 @@ export default function mindMap(pi: ExtensionAPI) {
 			const map = readRepo(root);
 			const selected = source(ctx);
 			const doc = existsSync(selected) ? readMap(selected) : undefined;
-			if (doc) sync(ctx, doc);
-			else if (pin) clear(ctx);
+			sync(ctx, doc);
 			const tasks = doc?.rows.filter((r) => r.status !== "group") ?? [];
 			const open = tasks.filter((t) => t.status !== "done");
 			const priority = open.filter(
-				(t) => t.progress || t.status === "now" || t.line === pin?.row.line,
+				(t) => t.progress || t.status === "now" || t.line === pin?.line,
 			);
 			const digest = [...new Set([...priority, ...open])]
 				.slice(0, 5)
@@ -294,24 +313,32 @@ export default function mindMap(pi: ExtensionAPI) {
 		}
 	});
 	pi.on("session_shutdown", (_, ctx) => {
+		stop?.();
+		stop = undefined;
+		hidden = false;
 		clear(ctx);
 		file = undefined;
 		sessionTracker = undefined;
 		sessionPrefs = undefined;
 	});
 	pi.on("tool_execution_start", (e, ctx) => {
-		if (pin) paint(ctx, `Running ${clean(e.toolName)}`);
+		if (pin) {
+			activity = `Running ${clean(e.toolName)}`;
+			paint(ctx);
+		}
 	});
-	pi.on("agent_end", (_, ctx) => {
-		if (pin) paint(ctx);
-	});
-	pi.on("tool_execution_end", (_, ctx) => {
-		if (pin) paint(ctx);
-	});
+	const idle = (_: unknown, ctx: ExtensionContext) => {
+		if (activity) {
+			activity = "";
+			paint(ctx);
+		}
+	};
+	pi.on("agent_end", idle);
+	pi.on("tool_execution_end", idle);
 
 	pi.registerCommand("map", {
 		description:
-			"Browse repo topics or /map tasks. /map [path.md] selects a file, /map off clears the pin, /map reset forgets the selection and restores the configured tracker.",
+			"Browse repo topics or /map tasks. /map [path.md] selects a file, /map off hides tracking, /map on restores it, /map reset forgets the selection and restores the configured tracker.",
 		async handler(args, ctx) {
 			if (busy) {
 				ctx.ui.notify("Close the current map review first.", "warning");
@@ -320,8 +347,11 @@ export default function mindMap(pi: ExtensionAPI) {
 			busy = true;
 			try {
 				const arg = args.trim();
-				if (arg === "off") {
+				if (arg === "off" || arg === "on") {
+					if (arg === "on" && !hidden && stop) return;
+					hidden = arg === "off";
 					clear(ctx);
+					follow(ctx);
 					return;
 				}
 				const prefs = config(ctx);
@@ -350,7 +380,7 @@ export default function mindMap(pi: ExtensionAPI) {
 					file = requested;
 					sessionTracker = undefined;
 				}
-				if (hasTracker) sync(ctx, first);
+				sync(ctx, hasTracker ? first : undefined);
 				const manager = new Manager(first, prefs.filter, prefs.nerdFont);
 				if (ctx.mode !== "tui") {
 					if (startRepo && repo) {
@@ -375,7 +405,7 @@ export default function mindMap(pi: ExtensionAPI) {
 				const action = await openMap(
 					ctx,
 					manager,
-					() => pin?.row.line,
+					() => pin?.line,
 					(doc) => sync(ctx, doc),
 					repo
 						? {
@@ -391,13 +421,16 @@ export default function mindMap(pi: ExtensionAPI) {
 					const latest = readMap(requested);
 					if (latest.revision !== manager.doc.revision)
 						throw Error("Map changed. Reopen it before pinning.");
-					if (pin?.row.line === row.line) {
-						clear(ctx);
+					if (pin?.line === row.line) {
+						pin = undefined;
+						activity = "";
+						paint(ctx);
 						ctx.ui.notify(`Unpinned · ${row.label}`, "info");
 					} else {
-						pin = { doc: latest, row, note: row.progress ?? "" };
+						sync(ctx, latest);
+						pin = current?.rows.find((r) => r.line === row.line);
 						paint(ctx);
-						if (!config(ctx).showProgress)
+						if (hidden || !config(ctx).showProgress)
 							ctx.ui.notify(`Pinned · ${row.label}`, "info");
 					}
 				}
@@ -515,12 +548,14 @@ export default function mindMap(pi: ExtensionAPI) {
 			}
 			if (action === "list") {
 				const path = source(ctx);
-				if (!existsSync(path))
+				if (!existsSync(path)) {
+					sync(ctx);
 					return response({
 						file: path,
 						mode,
 						result: "No tracker. Use configure with path and create:true.",
 					});
+				}
 				const doc = readMap(path);
 				sync(ctx, doc);
 				const all = doc.rows.filter((r) =>
@@ -538,7 +573,7 @@ export default function mindMap(pi: ExtensionAPI) {
 					total: all.length,
 					offset,
 					tasks,
-					pinned: pin?.row.line,
+					pinned: pin?.line,
 				});
 			}
 			if (busy)
@@ -582,13 +617,13 @@ export default function mindMap(pi: ExtensionAPI) {
 					sessionTracker = shared ? undefined : path;
 					clear(ctx);
 					const selected = source(ctx);
+					const tracker = existsSync(selected) ? readMap(selected) : undefined;
+					sync(ctx, tracker);
 					return response({
 						result: "configured",
 						file: selected,
 						mode,
-						revision: existsSync(selected)
-							? readMap(selected).revision
-							: undefined,
+						revision: tracker?.revision,
 					});
 				}
 				if (action === "compose") {
@@ -632,10 +667,11 @@ export default function mindMap(pi: ExtensionAPI) {
 				commit(doc, proposed.next);
 				const updated = readMap(doc.file);
 				const row = updated.rows.find((r) => r.line === line);
-				if (action === "progress" && row && (!pin || pin.row.line === line)) {
-					pin = { doc: updated, row, note: row.progress ?? "" };
+				sync(ctx, updated);
+				if (action === "progress" && row && !pin && !hidden) {
+					pin = row;
 					paint(ctx);
-				} else sync(ctx, updated);
+				}
 				return response({
 					...result,
 					file: doc.file,
