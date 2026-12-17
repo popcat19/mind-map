@@ -196,13 +196,13 @@ function firstTask(m) {
 	for (const key of ["j", " ", "j"]) m.key(key);
 	assert.equal(m.selected.line, 4);
 }
-test("nested groups start folded and horizontal keys leave navigation alone", (t) => {
+test("nested groups start folded and h/l leave navigation alone", (t) => {
 	const m = new Manager(setup(t).doc);
 	assert.deepEqual(
 		m.rows.map((r) => r.line),
 		[2, 3],
 	);
-	const horizontal = ["h", "l", "\x1b[D", "\x1b[C"];
+	const horizontal = ["h", "l"];
 	for (const key of horizontal) {
 		m.key(key);
 		assert.equal(m.selected.line, 2);
@@ -271,15 +271,15 @@ test("numbered filter shortcuts match their labels, counts and click targets", (
 		assert.equal(m.filter, filter);
 	}
 	for (const [key, input] of [
-		["[Tab] Filter", "\t"],
-		["[Shift+Tab] Previous", "\x1b[Z"],
+		["[→] Next filter", "\x1b[C"],
+		["[←] Prev filter", "\x1b[D"],
 	]) {
 		const x = frame.at(-1).indexOf(key);
 		assert(x > 0);
 		assert.deepEqual(m.controls.at(x, frame.length - 1), { key: input });
 	}
 });
-test("filter strip keeps labels before counts and separates the active marker", (t) => {
+test("filter strip marks the active tab with its surface alone", (t) => {
 	const m = new Manager(setup(t).doc);
 	for (const width of [24, 32, 44, 71, 72, 78, 88, 94, 108, 156]) {
 		for (const [i, filter] of filters.entries()) {
@@ -293,18 +293,23 @@ test("filter strip keeps labels before counts and separates the active marker", 
 				},
 			};
 			const frame = m.render(width, 22, theme);
-			const strip = frame.find((line) => line.includes("•"));
+			const key = `[${i + 1}]`;
+			const strip = frame.find((line) => line.includes(key));
 			assert(visibleWidth(strip) <= width);
-			assert.equal(strip.match(/• ?\[(\d)\]/)?.[1], String(i + 1));
+			assert(!strip.includes("•"));
+			const active = [...surfaces.keys()].find((text) =>
+				text.startsWith(` ${key}`),
+			);
+			assert.equal(surfaces.get(active), "bright");
 			if (width >= 35) assert(strip.includes("[7]"));
 			if (width >= 72) assert(strip.includes("[7] Untagged"));
 			if (width >= 94) {
 				assert.equal(
-					surfaces.get(i === 0 ? "• [1] All 2 " : " [1] All 2 "),
+					surfaces.get(" [1] All 2 "),
 					i === 0 ? "bright" : "selectedBg",
 				);
 				assert.equal(
-					surfaces.get(i === 1 ? "• [2] Open 1 " : " [2] Open 1 "),
+					surfaces.get(" [2] Open 1 "),
 					i === 1 ? "bright" : "selectedBg",
 				);
 			}
@@ -320,6 +325,8 @@ test("filter navigation wraps, survives empty searches and preserves the active 
 	assert(m.folded.has(2));
 	m.setQuery("First");
 	for (const [key, filter] of [
+		["\x1b[D", "untagged"],
+		["\x1b[C", "all"],
 		["\x1b[Z", "untagged"],
 		["\t", "all"],
 		["7", "untagged"],
@@ -339,11 +346,12 @@ test("filter navigation wraps, survives empty searches and preserves the active 
 	m.key("j");
 	m.key("\r");
 	assert(m.detail);
-	m.key("\t");
+	m.key("\x1b[C");
 	assert(!m.detail);
 	assert.equal(m.filter, "next");
 	assert.equal(m.rows.length, 0);
 	m.key("?");
+	m.key("\x1b[D");
 	m.key("1");
 	m.key("\t");
 	assert.equal(m.filter, "next");
@@ -369,7 +377,7 @@ test("prompts own digits and review owns both Tab directions", (t) => {
 	const press = (...keys) => {
 		for (const k of keys) screen.handleInput(k);
 	};
-	press("/", "3", "7", "\r");
+	press("/", "7", "\x1b[D", "3", "\r");
 	assert.equal(m.query, "37");
 	press("\x1b", "a", "2", "4", "\r");
 	assert.match(screen.render(120, 30).join("\n"), /24/);
@@ -377,6 +385,8 @@ test("prompts own digits and review owns both Tab directions", (t) => {
 	press("j", " ", "j", " ");
 	for (const [key, label] of [
 		["7", "[Dismiss]"],
+		["\x1b[C", "[Approve]"],
+		["\x1b[D", "[Dismiss]"],
 		["\t", "[Approve]"],
 		["\x1b[Z", "[Dismiss]"],
 	]) {
@@ -519,7 +529,7 @@ test("one focused target besides the active tab across tree, details and review 
 	const focus = [];
 	const theme = {
 		style: (text, style) => {
-			if (style.bg === "bright" && !text.startsWith("•")) focus.push(text);
+			if (style.bg === "bright" && !/^ \[\d\]/.test(text)) focus.push(text);
 			return text;
 		},
 		colors: { mdHeading: "bright", selectedBg: "surface" },
@@ -627,8 +637,34 @@ test("pointer tracks the current frame and uses the reviewed write path", (t) =>
 	click(point("[Approve]", "[Approve]".length));
 	assert.equal(s.contents(), content.replace("[ ]", "[x]"));
 	width = 108;
-	click(point("[Tab] Filter", 7));
+	click(point("[→] Next filter", 7));
 	assert.equal(m.filter, "next");
+});
+test("task pane shortcuts also have clickable bindings in the bottom bar", (t) => {
+	const m = new Manager(setup(t).doc);
+	firstTask(m);
+	for (const key of ["", "\r"]) {
+		if (key) m.key(key);
+		for (const width of [72, 88, 108, 144, 180]) {
+			m.feedback = "long feedback ".repeat(12);
+			const lines = m.render(width, 22, plain, 4);
+			const pane = lines.findIndex((line) => line.includes("[Space]"));
+			assert(pane > 0 && pane < lines.length - 2);
+			for (const [label, input] of [
+				["[Space] Review", " "],
+				["[p] Unpin", "p"],
+				["[a] Add", "a"],
+			]) {
+				if (!lines[pane].includes(label)) continue;
+				const bottom = lines.findLastIndex((line) => line.includes(label));
+				assert(bottom >= lines.length - 2, label);
+				for (const y of [pane, bottom]) {
+					const x = visibleWidth(lines[y].slice(0, lines[y].indexOf(label)));
+					assert.deepEqual(m.controls.at(x, y), { key: input });
+				}
+			}
+		}
+	}
 });
 test("idle shortcuts stay plain and clicks stop after the label", (t) => {
 	const m = new Manager(setup(t).doc);
@@ -755,8 +791,9 @@ test("context bar swaps modes, feedback and prompts without moving the frame", (
 			assert.match(draw().at(-1), /cancel|…/);
 		}
 		const last = draw().at(-1);
-		const x = last.indexOf("[?]");
-		assert(x >= 0);
+		const index = last.indexOf("[?]");
+		assert(index >= 0);
+		const x = visibleWidth(last.slice(0, index));
 		assert.deepEqual(m.controls.at(x, 18), { key: "?" });
 		screen.handleInput("j");
 		assert.match(draw().at(-1), /TREE/);

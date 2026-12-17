@@ -205,8 +205,14 @@ export class Manager {
 			this.setFilter(direct.filter);
 			return;
 		}
-		const next = key === "tab" || key === "f";
-		if (next || key === "shift+tab" || key === "F" || key === "shift+f") {
+		const next = key === "right" || key === "tab" || key === "f";
+		if (
+			next ||
+			key === "left" ||
+			key === "shift+tab" ||
+			key === "F" ||
+			key === "shift+f"
+		) {
 			const index = filters.indexOf(this.filter) + (next ? 1 : -1);
 			this.setFilter(filters[(index + filters.length) % filters.length]);
 			return;

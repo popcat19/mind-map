@@ -104,8 +104,8 @@ function helpLines(ink: Ink, file: string) {
 		hint(["p"], "Pin or unpin and return to chat"),
 		hint(["a"], "Add below selection"),
 		ink("heading", "Filters"),
-		hint(["Tab", "f"], "Next filter"),
-		hint(["Shift+Tab", "F"], "Previous filter"),
+		hint(["→", "Tab", "f"], "Next filter"),
+		hint(["←", "Shift+Tab", "F"], "Previous filter"),
 		...filterBindings.map(({ filter, key }) => hint([key], title(filter))),
 		ink("heading", "Map"),
 		hint(["/"], "Search"),
@@ -134,14 +134,13 @@ function filterStrip(
 	const labels = tabs.reduce((n, t) => n + t.label.length + 1, badges);
 	const full = tabs.reduce((n, t) => n + t.count.length, labels);
 	const used = full <= width ? full : labels <= width ? labels : badges;
-	const gap = used + tabs.length <= width ? " " : "";
+	const gap = used + tabs.length - 1 <= width ? " " : "";
 	let strip = "";
 	for (const { key, active, label, count } of tabs) {
 		if (badges > width && !active) continue;
 		if (strip) strip += gap;
-		const prefix = active ? (used < width ? "• " : "•") : " ";
 		const name = labels <= width || badges > width ? ` ${label}` : "";
-		const text = `${prefix}[${key}]${name}${full <= width ? count : ""} `;
+		const text = ` [${key}]${name}${full <= width ? count : ""} `;
 		m.controls.add(visibleWidth(strip), y, visibleWidth(text), { key });
 		strip += active ? ink("heading", text, "focus") : ink("body", text, true);
 	}
@@ -156,31 +155,29 @@ function contextBar(
 	ink: Ink,
 	width: number,
 	height: number,
-	pinned: number | undefined,
+	actions: Hint[],
 	scroll: boolean,
 ) {
 	const row = m.selected;
-	const task = row && row.status !== "group";
 	const mode = m.help ? "HELP" : m.detail ? "DETAIL" : "TREE";
 	const back: Hint = ["Esc", m.backLabel];
 	const primary: Hint[] = m.help ? [back] : [];
 	if (!m.help) {
 		if (!m.detail)
 			primary.push(["Enter", m.enterLabel, { primary: true }], back);
-		if (task) {
-			primary.push([
-				"Space",
-				"Review",
-				{ primary: m.detail, focused: m.detail },
-			]);
-			if (m.detail) primary.push(back);
-			primary.push([
-				"p",
-				pinned === row.line ? "Unpin" : "Pin",
-				{ selected: pinned === row.line },
-			]);
-		} else if (row && m.enterLabel === "Open") primary.push(["Space", "Fold"]);
-		if (m.enterLabel !== "Add task") primary.push(["a", "Add"]);
+		if (actions.length) {
+			const [review, ...others] = actions;
+			if (m.detail)
+				primary.push(
+					[review[0], review[1], { primary: true, focused: true }],
+					back,
+				);
+			else primary.push(review);
+			primary.push(...others);
+		} else {
+			if (row && m.enterLabel === "Open") primary.push(["Space", "Fold"]);
+			if (m.enterLabel !== "Add task") primary.push(["a", "Add"]);
+		}
 	}
 	const nav: Hint[] = [];
 	if (m.help || m.detail ? scroll : !!row) {
@@ -194,15 +191,15 @@ function contextBar(
 		nav.push(["PgUp", "Page up"], ["PgDn", "Page down"]);
 	const split = barRows(width, height) === 2;
 	const y = height - 1;
-	const filter: Hint = width < 44 ? ["f", "Filter"] : ["Tab", "Filter"];
+	const filter: Hint = ["→", "Next filter"];
 	const hints: Hint[] = m.help
 		? [["q", "Quit"]]
 		: [
+				["←", "Prev filter"],
 				filter,
 				["/", "Find"],
 				["r", "Reload"],
 				["q", "Quit"],
-				["Shift+Tab", "Previous"],
 			];
 	if (split && width < 64) hints.unshift(...primary.splice(2));
 	primary.push(...nav);
@@ -218,7 +215,7 @@ function contextBar(
 		? !m.help && space >= 26
 			? visibleWidth(cap(ink, filter[0]) + filter[1])
 			: 0
-		: Math.min(32, Math.max(0, space - 14));
+		: Math.min(actions.length ? 80 : 32, Math.max(0, space - 14));
 	const feedback = m.feedback
 		? truncateToWidth(ink("done", ` ${m.feedback} `), space - reserve, "…")
 		: "";
@@ -398,6 +395,22 @@ export function renderMap(
 		.concat(groupLines);
 	m.offset = Math.min(m.offset, Math.max(0, body.length - h));
 	const preview = body.slice(m.offset, m.offset + h);
+	const actions: Hint[] = [];
+	if (!blocked && !m.help && row && row.status !== "group") {
+		const selected = row.line === pinned;
+		actions.push(
+			["Space", "Review"],
+			["p", selected ? "Unpin" : "Pin", { selected }],
+			["a", "Add"],
+		);
+		if (split && body.length + 2 <= h) {
+			const y = lines.length + preview.length + 1;
+			preview.push(
+				"",
+				controls.hints(ink, actions, detailX, y, right, right < 35 ? 0 : 1),
+			);
+		}
+	}
 	for (let i = 0; i < h; i++) {
 		if (m.help || (m.detail && !split)) {
 			lines.push(columns(preview[i] ?? "", ""));
@@ -421,6 +434,6 @@ export function renderMap(
 		);
 	if (blocked) lines.push(...Array<string>(rows).fill(""));
 	else
-		lines.push(...contextBar(m, ink, width, height, pinned, body.length > h));
+		lines.push(...contextBar(m, ink, width, height, actions, body.length > h));
 	return lines.slice(0, height);
 }

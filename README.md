@@ -42,9 +42,9 @@ The tree and group preview follow Markdown order. The left gutter shows the orig
 
 The layout follows the terminal dimensions. Quiet bands mark top-level groups and inspector sections. Group details show the Markdown file path. The bottom bar combines the current mode, feedback and shortcuts. It wraps to two rows in narrow terminals. Search and add prompts reuse the same space. Press `?` for the full key list. Set `mindMap.nerdFont` to `true` for extra heading icons with a compatible font. UTF-8 box drawing is the default.
 
-From the tree or task details, use Space to review a checkbox, `p` to pin or unpin, and `a` to add a task. In details, scroll with Up and Down or Page Up and Page Down. Use `/` to search, `r` to reload and `?` for help.
+From the tree or task details, use Space to review a checkbox, `p` to pin or unpin, and `a` to add a task. Wide task panes repeat shortcuts from the bottom bar when space permits. In details, scroll with Up and Down or Page Up and Page Down. Use `/` to search, `r` to reload and `?` for help.
 
-Use `Tab` and `Shift+Tab` to cycle filters in either direction. `f` and `F` work too. The active tab has a distinct background and a dot. Narrow terminals hide counts first, then labels, then all but the active tab. The full list stays in `?` help. Jump directly with `1` All, `2` Open, `3` Now, `4` Next, `5` Idea, `6` Done or `7` Untagged. Search and add prompts accept digits as text. In review, Tab switches between Dismiss and Approve.
+Use Left and Right to cycle filter tabs. `Shift+Tab` and `Tab` work too, as do `F` and `f`. The active tab has a distinct background. Narrow terminals hide counts first, then labels, then all but the active tab. The full list stays in `?` help. Jump directly with `1` All, `2` Open, `3` Now, `4` Next, `5` Idea, `6` Done or `7` Untagged. Search and add prompts accept digits as text. In review, Tab switches between Dismiss and Approve.
 
 **Review edits** with Space on a task or `a` to add below the selection. Agent proposals offer Approve, Dismiss and Request revision. Only Approve writes through this extension. It checks the file again before replacing it. Other editors, separate agent tools and Syncthing can still change the file independently.
 
