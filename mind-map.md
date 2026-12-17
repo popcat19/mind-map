@@ -10,7 +10,7 @@ Use /map to explore the repo. Press m to see tasks. The garden checklist in this
 Why: The map explains how things work today. The archive records what changed.
 
 [README.md](README.md) · [pi/diagram.ts](pi/diagram.ts) · [pi/repo-view.ts](pi/repo-view.ts) · [tests/diagram.test.mjs](tests/diagram.test.mjs)
-<!-- checked 865af56c8f39132f,c1c855cefe4aecbb,d7973cf42fc7e521,302886b6b59a2c9f -->
+<!-- checked 375b6d67c6ad9ba8,c1c855cefe4aecbb,d7973cf42fc7e521,302886b6b59a2c9f -->
 
 ### Choose a tracker
 
@@ -22,19 +22,19 @@ Use configure to share a tracker across sessions in this checkout. Use scope ses
 Why: A session override wins. Trusted settings come before the shared choice. The usual fallback is todo.md at the Git root.
 
 [pi/preferences.ts](pi/preferences.ts) · [extensions/index.ts](extensions/index.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked 2a1047881f844715,beca6e5fab292359,9064de174e09be8d -->
+<!-- checked 2a1047881f844715,84c80ce7c62def18,9064de174e09be8d -->
 
 ## Hand work to another session
 
 Flow: Read task → Save progress → Resume work
 Like: Start shift → Leave a note → Take over
 
-Use list to check the task. Use progress to record what worked, what is blocked and what to try next. Above the editor, Pi shows the nearest checked task before the current one in file order. A pinned open task takes priority. The widget hides tags and notes. Open /map tasks to read the full handover.
+Use list to check the task. Use progress to record what worked, what is blocked and what to try next. Above the editor, Pi shows a checked row only for a completion this session observed. It matches titles within their heading paths and skips ambiguous or simultaneous completions. A pinned open task takes priority. The widget hides tags and notes. Open /map tasks to read the full handover.
 
 Why: The next agent gets a summary from the file. A pin only changes what you see in this session.
 
 [extensions/index.ts](extensions/index.ts) · [pi/document.ts](pi/document.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs) · [pi/widget.ts](pi/widget.ts) · [tests/widget.test.mjs](tests/widget.test.mjs)
-<!-- checked beca6e5fab292359,07c99a59a151db81,9064de174e09be8d,c4e6ae1e70dc0c9d,6f5816b249169ec8 -->
+<!-- checked 84c80ce7c62def18,07c99a59a151db81,9064de174e09be8d,d0b3667c3f659e63,57dff5619867ac5f -->
 
 ### Trace a write
 

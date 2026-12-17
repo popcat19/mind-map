@@ -22,7 +22,8 @@ Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/re
 - `/map` opens the repo guide when `mind-map.md` exists at the nearest Git root. Otherwise it opens tasks. Outside Git the working directory acts as root.
 - Press `m` to switch between topics and tasks. `/map repo` and `/map tasks` open either view directly. In the guide use Up and Down to choose a branch. Enter opens the topic at full width. Scroll with Up and Down, Page Up and Page Down, or the wheel. Escape returns to the map. Press `v` for a numbered text view and `r` to refresh.
 - `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to forget the selection and return to the configured tracker.
-- Above the editor, Pi shows completed and total counts, then the nearest checked task above the current task in file order and the current task. If no checked task precedes it, a second active task can fill the spare row. `+N` counts hidden active tasks.
+- Above the editor, Pi shows the completion count and current task. The checked row is the last task this session saw change from open to done. Pi matches tasks by heading path and title, independent of file order. It skips ambiguous matches and never guesses the order of a batch. Reloading or switching trackers clears this history.
+- Without an observed completion, a second active task can fill the spare row. `+N` counts hidden active tasks.
 - Press `p` to pin or unpin a task. A pinned open task takes priority over the first `#now` task. Otherwise Pi prefers `#next` over untagged tasks and ideas. Tags stay in Markdown and the checklist. Short tool activity appears beside the pinned title when it fits.
 - `/map off` clears the pin and hides the widget for the session. `/map on` restores the widget. Reloading resets both choices.
 

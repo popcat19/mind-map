@@ -30,7 +30,11 @@ import {
 import { compose, readRepo, type Topic } from "../pi/repo.ts";
 import { scout } from "../pi/scout.ts";
 import { openMap } from "../pi/screen.ts";
-import { followTracker, showTracker } from "../pi/widget.ts";
+import {
+	followTracker,
+	observedCompletion,
+	showTracker,
+} from "../pi/widget.ts";
 
 const StringEnum = <T extends readonly string[]>(values: T) =>
 	Type.Unsafe<T[number]>({ type: "string", enum: [...values] });
@@ -176,6 +180,7 @@ export default function mindMap(pi: ExtensionAPI) {
 	let sessionTracker: string | undefined;
 	let pin: Row | undefined;
 	let current: Snapshot | undefined;
+	let recent: Row | undefined;
 	let stop: (() => void) | undefined;
 	let hidden = false;
 	let activity = "";
@@ -200,10 +205,12 @@ export default function mindMap(pi: ExtensionAPI) {
 	}
 	function paint(ctx: ExtensionContext) {
 		if (!hidden && config(ctx).showProgress && (ctx.mode === "tui" || pin))
-			showTracker(ctx, current, pin, activity);
+			showTracker(ctx, current, pin, activity, recent);
 	}
 	function sync(ctx: ExtensionContext, doc?: Snapshot) {
 		if (current?.revision === doc?.revision) return;
+		if (ctx.hasUI && ctx.mode === "tui" && !hidden && config(ctx).showProgress)
+			recent = observedCompletion(current, doc, recent);
 		const old = pin;
 		if (old) {
 			const matches =
@@ -232,6 +239,7 @@ export default function mindMap(pi: ExtensionAPI) {
 	function clear(ctx: ExtensionContext) {
 		pin = undefined;
 		current = undefined;
+		recent = undefined;
 		activity = "";
 		showTracker(ctx);
 	}

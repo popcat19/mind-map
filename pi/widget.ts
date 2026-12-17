@@ -1,4 +1,4 @@
-// Purpose: Show the previous and current checklist items above the Pi editor.
+// Purpose: Track observed completions and show the current task above the Pi editor.
 import { lstatSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
@@ -6,7 +6,45 @@ import { type Row, readMap, type Snapshot } from "./document.ts";
 import { mapInk } from "./palette.ts";
 
 const id = "mind-map";
-function summary(doc: Snapshot, pin?: Row) {
+function title(row: Row) {
+	return row.status === "done"
+		? row.label.replace(/\s+#(?:now|next|idea)$/u, "")
+		: row.label;
+}
+// A checkbox edit can shift line numbers and leave a status tag on the checked title.
+function tasksByName(doc: Snapshot) {
+	const tasks = new Map<string, Row | null>();
+	for (const row of doc.rows) {
+		if (row.status === "group") continue;
+		const key = JSON.stringify([...row.path, title(row)]);
+		tasks.set(key, tasks.has(key) ? null : row);
+	}
+	return tasks;
+}
+export function observedCompletion(
+	before?: Snapshot,
+	after?: Snapshot,
+	last?: Row,
+) {
+	if (!before || !after || before.file !== after.file) return;
+	const prior = tasksByName(before);
+	let retained: Row | undefined;
+	let completed: Row | undefined;
+	for (const [key, row] of tasksByName(after)) {
+		if (row?.status !== "done") continue;
+		const old = prior.get(key);
+		if (!old) continue;
+		if (old.status === "done") {
+			if (old === last) retained = row;
+			continue;
+		}
+		// A single refresh gives no completion order within a batch.
+		if (completed) return;
+		completed = row;
+	}
+	return completed ?? retained;
+}
+function summary(doc: Snapshot, pin?: Row, recent?: Row) {
 	let done = 0,
 		total = 0,
 		active = 0;
@@ -27,11 +65,7 @@ function summary(doc: Snapshot, pin?: Row) {
 			fallback = row;
 	}
 	const current = pin && pin.status !== "done" ? pin : (now[0] ?? fallback);
-	const previous =
-		pin?.status === "done"
-			? pin
-			: current &&
-				doc.rows.findLast((r) => r.line < current.line && r.status === "done");
+	const previous = current ? recent : undefined;
 	const other = now.find((r) => r.line !== current?.line);
 	return { done, total, active, current, previous, other };
 }
@@ -48,7 +82,7 @@ function lines(
 	const shown: Row[] = [];
 	if (height >= 18 && previous) shown.push(previous);
 	if (current) shown.push(current);
-	else if (previous && !shown.length) shown.push(previous);
+
 	if (height >= 18 && !previous && other) shown.push(other);
 	const extra = active - shown.filter((r) => r.status === "now").length;
 	const count = `${done}/${total}`;
@@ -73,12 +107,9 @@ function lines(
 		const prefix = checked
 			? ink("done", "[x] ")
 			: ink(pinned ? "pin" : "now", "[ ] ");
-		// Completed rows retain their original trailing tag in the Markdown parser.
-		const label = checked
-			? row.label.replace(/\s+#(?:now|next|idea)$/u, "")
-			: row.label;
-		const title = ink(checked ? "edge" : "body", label.slice(0, width * 4));
-		let text = prefix + title;
+		const label = title(row);
+		const taskTitle = ink(checked ? "edge" : "body", label.slice(0, width * 4));
+		let text = prefix + taskTitle;
 		if (pinned && activity && !compact) {
 			const room = width - visibleWidth(text) - 3;
 			if (room >= 12)
@@ -98,13 +129,14 @@ export function showTracker(
 	doc?: Snapshot,
 	pin?: Row,
 	activity = "",
+	recent?: Row,
 ) {
 	if (!ctx.hasUI) return;
 	if (!doc || (ctx.mode !== "tui" && !pin)) {
 		ctx.ui.setWidget(id, undefined);
 		return;
 	}
-	const state = summary(doc, pin);
+	const state = summary(doc, pin, recent);
 	if (!state.total) ctx.ui.setWidget(id, undefined);
 	else if (ctx.mode === "tui")
 		ctx.ui.setWidget(id, (tui, theme) => ({

@@ -83,45 +83,97 @@ test("large trackers never wrap or occupy more than the height budget", (t) => {
 		t,
 		`## Work\n- [x] Done\n${Array.from({ length: 1000 }, (_, i) => `- [ ] Item ${i}${" 界".repeat(75)} #now`).join("\n")}`,
 	);
-	assert.match(s.draw()[0], /1\/1001 done +\+999/);
+	assert.match(s.draw()[0], /1\/1001 done +\+998/);
 	for (const h of [8, 11, 12, 17, 18, 24, 80])
 		for (const w of [1, 3, 8, 17, 22, 32, 47, 48, 79, 120, 300]) {
 			const lines = s.draw(w, h);
 			assert.equal(lines.length, h < 12 ? 1 : h < 18 ? 2 : 3);
 			for (const line of lines) assert(visibleWidth(line) <= w);
-			if (w >= 48) assert.match(lines[0], /\+999/);
+			if (w >= 48) assert.match(lines[0], h < 18 ? /\+999/ : /\+998/);
 		}
 	assert.match(s.draw(80, 11)[0], /\[ \] Item 0/);
-	assert.equal(s.draw()[1], "[x] Done");
+	assert.match(s.draw()[1], /Item 0/);
 });
-test("nearest earlier completion precedes the current task without status tags", async (t) => {
+test("only an observed completion precedes the current task, regardless of order", async (t) => {
 	const s = tracker(
 		t,
 		[
 			"- [x] Older #idea",
-			"- [x] Previous #now",
-			"- [ ] Later #next",
 			"- [ ] Current #now",
-			"  Progress: A long handover",
-			"- [x] After #next",
-			"- [ ] Another #now",
+			"- [ ] Other #now",
+			"- [ ] Later #next",
+			"- [x] After",
 		].join("\n"),
 	);
-	assert.deepEqual(s.draw().slice(1), ["[x] Previous", "[ ] Current"]);
+	assert.deepEqual(s.draw().slice(1), ["[ ] Current", "[ ] Other"]);
+	const { revision } = await s.run("list");
+	const done = await s.run("complete", { line: 4, revision, text: "Verified" });
+	assert.deepEqual(s.draw().slice(1), ["[x] Later", "[ ] Current"]);
 	assert.match(s.draw()[0], /\+1/);
 	assert.deepEqual(s.draw(70, 17).slice(1), ["[ ] Current"]);
 	assert.match(s.draw(70, 11)[0], /\[ \] Current$/);
-	const { revision } = await s.run("list");
 	await s.run("progress", {
-		revision,
 		line: 3,
+		revision: done.revision,
 		text: "Keep this note in details",
 	});
-	assert.deepEqual(s.draw().slice(1), ["[x] Previous", "[ ] Later"]);
-	assert.match(s.draw()[0], /\+2/);
-	assert.deepEqual(s.draw(70, 12).slice(1), ["[ ] Later"]);
-	assert.match(s.draw(70, 9)[0], /\[ \] Later$/);
-	assert.match((await s.run("list")).tasks[1].label, /#now$/);
+	assert.deepEqual(s.draw().slice(1), ["[x] Later", "[ ] Other"]);
+	assert.equal((await s.run("list")).tasks[3].label, "Later #next");
+	s.tick();
+	assert.deepEqual(s.draw().slice(1), ["[x] Later", "[ ] Other"]);
+	s.event("session_shutdown");
+	s.event("session_start");
+	assert.deepEqual(s.draw().slice(1), ["[ ] Current", "[ ] Other"]);
+});
+test("external completion survives reordering and disappears on reopen, removal or tracker switch", async (t) => {
+	const s = tracker(
+		t,
+		"- [ ] Current #now\n## A\n- [ ] Repeat\n## B\n- [ ] Repeat",
+	);
+	const replace = (text) => {
+		writeFileSync(`${s.file}.tmp`, text);
+		renameSync(`${s.file}.tmp`, s.file);
+		s.tick();
+	};
+	const current = "- [ ] Current #now";
+	const rows = () => s.draw().slice(1);
+	replace(`${current}\n## A\n- [ ] Repeat\n## B\n- [x] Repeat`);
+	assert.deepEqual(rows(), ["[x] Repeat", "[ ] Current"]);
+	replace(`${current}\n## B\n- [x] Repeat\n## A\n- [ ] Repeat\n- [x] Imported`);
+	assert.deepEqual(rows(), ["[x] Repeat", "[ ] Current"]);
+	replace(`${current}\n## B\n- [ ] Repeat\n## A\n- [ ] Repeat`);
+	assert.deepEqual(rows(), ["[ ] Current"]);
+	replace(`${current}\n## B\n- [x] Repeat\n- [ ] Second`);
+	replace(`${current}\n## B\n- [x] Repeat\n- [x] Second`);
+	assert.deepEqual(rows(), ["[x] Second", "[ ] Current"]);
+	replace(`${current}\n## B\n- [x] Repeat`);
+	assert.deepEqual(rows(), ["[ ] Current"]);
+	replace(`${current}\n- [ ] End`);
+	replace(`${current}\n- [x] End`);
+	assert.deepEqual(rows(), ["[x] End", "[ ] Current"]);
+	writeFileSync(join(s.cwd, "other.md"), `${current}\n- [x] End`);
+	await s.run("configure", { scope: "session", path: "other.md" });
+	assert.deepEqual(rows(), ["[ ] Current"]);
+});
+test("duplicates, renames and simultaneous completions do not imply a latest task", async (t) => {
+	const s = tracker(
+		t,
+		"- [ ] Current #now\n- [ ] A\n- [ ] A\n- [ ] B\n- [ ] C",
+	);
+	const change = async (text) => {
+		writeFileSync(s.file, `- [ ] Current #now\n${text}`);
+		await s.run("list");
+		return s.draw().slice(1);
+	};
+	assert.deepEqual(await change("- [x] A\n- [ ] A\n- [ ] B\n- [ ] C"), [
+		"[ ] Current",
+	]);
+	assert.deepEqual(await change("- [x] A\n- [ ] A\n- [x] B\n- [x] C"), [
+		"[ ] Current",
+	]);
+	assert.deepEqual(await change("- [x] Renamed\n- [x] Imported"), [
+		"[ ] Current",
+	]);
 });
 test("titles share a column and long handovers stay in details", async (t) => {
 	const now = "Prepare the next batch of seed trays";
