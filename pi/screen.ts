@@ -1,7 +1,6 @@
 // Purpose: Keep map navigation, prompts and reviewed edits in one terminal viewport.
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
-	compositeTuiLine,
 	Input,
 	matchesKey,
 	type TUI,
@@ -11,7 +10,7 @@ import {
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import { clean, commit, plan, readMap, type Snapshot } from "./document.ts";
-import type { Manager } from "./manager.ts";
+import { MAP_WIDTH, type Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
 
 type Exit = "pin" | "close";
@@ -42,10 +41,10 @@ export class MapScreen {
 	invalidate() {
 		this.input?.invalidate();
 	}
-	private reload() {
+	private reload(target?: number) {
 		const doc = readMap(this.manager.doc.file);
 		this.sync(doc);
-		this.manager.reload(doc);
+		this.manager.reload(doc, target);
 	}
 	private prompt(search: boolean) {
 		const m = this.manager;
@@ -57,14 +56,12 @@ export class MapScreen {
 		if (search) input.setValue(m.query);
 		input.onEscape = () => {
 			this.input = undefined;
+			m.feedback = search ? "Search cancelled" : "Add cancelled";
 		};
 		input.onSubmit = (value) => {
 			this.input = undefined;
 			if (search) {
-				m.query = clean(value);
-				m.folded.clear();
-				m.detail = false;
-				m.refresh();
+				m.setQuery(value);
 			} else if (value.trim())
 				this.proposed = plan(m.doc, {
 					action: "add",
@@ -83,6 +80,7 @@ export class MapScreen {
 			if (this.proposed) {
 				if (matchesKey(data, "escape") || data === "q") {
 					this.proposed = undefined;
+					m.feedback = "Dismissed · No changes";
 				} else if (matchesKey(data, "down") || data === "j") this.offset++;
 				else if (matchesKey(data, "up") || data === "k")
 					this.offset = Math.max(0, this.offset - 1);
@@ -91,8 +89,10 @@ export class MapScreen {
 					this.proposed = undefined;
 					if (this.approve) {
 						commit(m.doc, proposal.next);
-						this.reload();
-					}
+						this.reload(proposal.line);
+						const hidden = !m.matching.some((t) => t.line === proposal.line);
+						m.feedback = `✓ ${proposal.outcome}${hidden ? ` · Hidden by ${m.query ? "search or filter" : `${m.filter} filter`}` : ""}`;
+					} else m.feedback = "Dismissed · No changes";
 				} else if (matchesKey(data, "right")) this.approve = true;
 				else if (matchesKey(data, "left")) this.approve = false;
 				else if (data === "\t") this.approve = !this.approve;
@@ -104,7 +104,10 @@ export class MapScreen {
 			}
 			const action = m.key(data);
 			if (action === "close" || action === "pin") return this.finish(action);
-			if (action === "reload") this.reload();
+			if (action === "reload") {
+				this.reload();
+				m.feedback = `✓ Reloaded · ${m.matching.length} matching`;
+			}
 			if (action === "search" || action === "add")
 				this.prompt(action === "search");
 			if (action === "check" && m.selected)
@@ -120,7 +123,6 @@ export class MapScreen {
 	}
 	render(width: number, height: number) {
 		const ink = mapInk(this.theme);
-		const lines = this.manager.render(width, height, this.theme, this.pin());
 		if (this.proposed) {
 			const w = Math.min(width, 80);
 			const inner = Math.max(1, w - 4);
@@ -130,14 +132,13 @@ export class MapScreen {
 			].flatMap((s) => wrapTextWithAnsi(s, inner));
 			const space = Math.max(1, height - 5);
 			this.offset = Math.min(this.offset, Math.max(0, message.length - space));
-			const label = `Review change${message.length > space ? " · j/k Scroll" : ""}`;
-			const actions = this.approve
-				? " Dismiss  [Approve]"
-				: "[Dismiss]  Approve";
+			const label =
+				message.length > space ? "Review · j/k Scroll" : "Review change";
+			const actions = `${ink("heading", this.approve ? " Dismiss " : "[Dismiss]", this.approve ? "surface" : "focus")}  ${ink("heading", this.approve ? "[Approve]" : " Approve ", this.approve ? "focus" : "surface")}`;
 			const hints =
 				inner >= 37
 					? "←/→ Select   Enter Confirm   Esc Back"
-					: "←/→ Select  Enter OK";
+					: "←/→  Enter  Esc Back";
 			const bar = ink("edge", "─".repeat(Math.max(0, w - 2)));
 			const review = [
 				ink("edge", "╭") + bar + ink("edge", "╮"),
@@ -146,7 +147,7 @@ export class MapScreen {
 					...message
 						.slice(this.offset, this.offset + space)
 						.map((s) => ink("body", s)),
-					ink("heading", actions),
+					actions,
 					ink("body", hints),
 				].map((s) => {
 					const text = truncateToWidth(s, inner);
@@ -160,23 +161,38 @@ export class MapScreen {
 				ink("edge", "╰") + bar + ink("edge", "╯"),
 			];
 			const top = Math.max(0, Math.floor((height - review.length) / 2));
-			const left = Math.floor((width - w) / 2);
-			for (const [i, line] of review.entries()) {
-				lines[top + i] = compositeTuiLine(
-					lines[top + i] ?? "",
-					truncateToWidth(line, w),
-					left,
-					w,
-					width,
-				);
-			}
-		} else if (this.input) {
-			lines[lines.length - 1] = this.input.render(width)[0] ?? "";
-		} else if (this.warning)
-			lines[lines.length - 1] = truncateToWidth(
-				ink("heading", this.warning),
-				width,
-			);
+			const pad = " ".repeat(Math.floor((width - w) / 2));
+			return [
+				...Array<string>(top).fill(""),
+				...review.map((line) => pad + truncateToWidth(line, w)),
+				...Array<string>(Math.max(0, height - review.length - top)).fill(""),
+			].slice(-height);
+		}
+		const lines = this.manager.render(
+			width,
+			height,
+			this.theme,
+			this.pin(),
+			!!this.input,
+		);
+		const dock = lines.findLastIndex((s) => s.trim().length > 0);
+		const available = Math.min(width, MAP_WIDTH);
+		const margin = " ".repeat(Math.floor((width - available) / 2));
+		if (this.input) {
+			if (dock > 0)
+				lines[dock - 1] =
+					margin +
+					truncateToWidth(
+						ink("heading", "Enter Submit   Esc Cancel"),
+						available,
+					);
+			lines[Math.max(0, dock)] =
+				margin + (this.input.render(available)[0] ?? "");
+		} else if (this.warning) {
+			lines[Math.max(0, dock)] =
+				margin +
+				truncateToWidth(ink("heading", `! ${this.warning}`), available);
+		}
 		return lines.slice(-height);
 	}
 }

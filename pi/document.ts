@@ -144,6 +144,8 @@ export function plan(doc: Snapshot, change: Change) {
 			: [];
 		return {
 			next,
+			line: at + 1,
+			outcome: "Added",
 			summary: `Add under ${target.join(" / ") || doc.title}\n+ ${label}`,
 		};
 	}
@@ -157,6 +159,8 @@ export function plan(doc: Snapshot, change: Change) {
 	);
 	return {
 		next: lines.join("\n"),
+		line: row.line,
+		outcome: done ? "Completed" : "Reopened",
 		summary: `${done ? "Complete" : "Reopen"} line ${row.line}\n${[...row.path, row.label].join(" / ")}`,
 	};
 }

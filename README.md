@@ -23,7 +23,9 @@ Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/re
 - `/map ~/notes/tasks.md` selects an existing UTF-8 Markdown file up to 1 MiB. The agent can read its tasks through `mind_map`. Use `/map reset` to forget the selection and return to the configured tracker.
 - `p` pins a task above the editor. Tool activity and agent updates appear there. `/map off` clears the pin. Pins reset on session changes or reload.
 
-Use `j/k` to move, `h/l` to fold or descend, `/` to search, `f` to filter and `r` to reload. Enter opens task details on narrow screens. Escape returns. Press `?` for help.
+Use `j/k` or the arrows to move. Enter or Right expands a folded group, enters an open group or opens task actions. In an empty group it starts a new task. Space folds a group or reviews a checkbox. Left folds or returns to the parent. Escape backs out of the current action, clears an active search, moves to the parent or closes the map at the root. Use `q` to return directly to chat from the tree or actions.
+
+In task details, move between actions with Up and Down. Enter runs the highlighted action. Page Up and Page Down scroll long text. Use `/` to search, `f` and `F` to cycle filters in either direction, `r` to reload and `?` for help.
 
 **Review edits** with Space on a task or `a` to add below the selection. Agent proposals offer Approve, Dismiss and Request revision. Only Approve writes through this extension. It checks the file again before replacing it. Other editors, separate agent tools and Syncthing can still change the file independently.
 
@@ -33,7 +35,7 @@ The map uses the alternate screen and restores chat on exit. Folded branches sho
 
 With Pi themes named `pmd-*` or `system`, the tracker reads `$XDG_CONFIG_HOME/stylix/palette.json` (normally `~/.config/stylix/palette.json`) on load. Missing, invalid or opposite-mode palettes fall back to Pi theme colors. Run `/reload` after a palette change.
 
-[PMD color roles](pi/palette.ts) use Base16 slots. Headings use base06, groups base0D, task labels base05, metadata base0F and guides base04. The selected row uses base06 on base02. Task markers stay distinct without color.
+[PMD color roles](pi/palette.ts) use Base16 slots. Headings use base06, groups base0D, task labels base05, metadata base0F and guides base04. Keyboard focus uses base00 on base06. The inactive selection stays visible on base02. Task markers stay distinct without color.
 
 | ● Now | → Next | ◇ Idea | ○ Open | ✓ Done | ◆ Pinned |
 | --- | --- | --- | --- | --- | --- |

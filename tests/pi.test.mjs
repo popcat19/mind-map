@@ -169,7 +169,8 @@ test("filter count ignores folding and overall progress ignores search", (t) => 
 	assert.match(frame(), /Main › Small/);
 	assert.match(frame(), /Status: Now · Line 4/);
 	assert.match(frame(), /Space Review completion/);
-	assert.match(frame(44), /Enter Details.*q Quit/);
+	assert.match(frame(44), /Enter Details +Esc Parent/);
+	assert.match(frame(44), /q Quit/);
 	for (const width of [24, 32, 44, 54, 72, 108]) {
 		const footer = frame(width).split("\n").at(-1);
 		assert.match(footer, /\? Keys/);
@@ -201,8 +202,12 @@ test("fold badges count filtered tasks and wide inspection keeps the tree", (t) 
 			assert.equal(lines.length, h);
 			assert(lines.every((s) => visibleWidth(s) <= w));
 			if (h >= 11 && w >= 32) {
-				assert(lines.some((s) => s.startsWith("╭") && s.endsWith("╮")));
-				assert(lines.some((s) => s.startsWith("╰") && s.endsWith("╯")));
+				assert(
+					lines.some((s) => s.trimStart().startsWith("╭") && s.endsWith("╮")),
+				);
+				assert(
+					lines.some((s) => s.trimStart().startsWith("╰") && s.endsWith("╯")),
+				);
 			}
 		}
 });
@@ -230,6 +235,97 @@ test("in-map review defaults to dismiss, confirms explicitly and rejects stale e
 	key("\r");
 	assert.equal(s.contents(), "newer edit");
 	assert.match(screen.render(80, 16).at(-1), /Map changed/);
+});
+test("focus follows the selected action and Escape backs out one level", (t) => {
+	const m = new Manager(setup(t).doc);
+	const screen = new MapScreen(
+		m,
+		plain,
+		() => undefined,
+		() => {},
+		() => {},
+	);
+	const press = (...keys) => {
+		for (const key of keys) screen.handleInput(key);
+	};
+	const frame = () => screen.render(44, 19).join("\n");
+	press("\r", "\r", "\r");
+	assert.match(frame(), /› Space Review completion/);
+	press("j");
+	assert.match(frame(), /› p Pin/);
+	assert.match(frame(), /Enter Pin +Esc Back/);
+	press("k", "\r");
+	assert.match(frame(), /Review change/);
+	assert.doesNotMatch(frame(), /Choose an action|Task tree|Keys|Quit/);
+	press("\x1b");
+	assert.match(frame(), /Dismissed/);
+	assert.match(frame(), /› Space/);
+	press("\x1b");
+	assert.equal(m.selected.line, 4);
+	assert.match(frame(), /Esc Parent/);
+	press("\x1b");
+	assert.equal(m.selected.line, 3);
+	press(" ");
+	assert.match(frame(), /Enter Expand/);
+	press("\r");
+	assert.equal(m.selected.line, 3);
+	press("\r");
+	assert.equal(m.selected.line, 4);
+});
+test("one bright target across tree, action and review with filtered edit feedback", (t) => {
+	const m = new Manager(setup(t).doc, "now");
+	const focus = [];
+	const theme = {
+		style: (text, style) => {
+			if (style.bg === "bright") focus.push(text);
+			return text;
+		},
+		colors: { mdHeading: "bright", selectedBg: "surface" },
+	};
+	const screen = new MapScreen(
+		m,
+		theme,
+		() => undefined,
+		() => {},
+		() => {},
+	);
+	const draw = () => {
+		focus.length = 0;
+		return screen.render(160, 40).join("\n");
+	};
+	for (const key of ["\r", "\r"]) screen.handleInput(key);
+	draw();
+	assert.equal(focus.length, 1);
+	assert.match(focus[0], /First/);
+	screen.handleInput("\r");
+	draw();
+	assert.equal(focus.length, 1);
+	assert.match(focus[0], /Review completion/);
+	screen.handleInput("\r");
+	draw();
+	assert.deepEqual(focus, ["[Dismiss]"]);
+	screen.handleInput("\x1b[C");
+	draw();
+	assert.deepEqual(focus, ["[Approve]"]);
+	screen.handleInput("\r");
+	assert.match(draw(), /Completed · Hidden by now filter/);
+	assert.equal(m.detail, false);
+	assert.equal(m.rows.length, 0);
+	screen.handleInput("F");
+	assert.equal(m.filter, "open");
+	screen.handleInput("F");
+	assert.equal(m.filter, "all");
+	assert.match(draw(), /✓ First/);
+});
+test("search feedback counts tasks and keeps the selected result on clear", (t) => {
+	const m = new Manager(setup(t).doc);
+	m.setQuery("First");
+	assert.equal(m.feedback, "1 matching task");
+	m.key("j");
+	m.key("j");
+	m.key("\x1b");
+	assert.equal(m.feedback, "Search cleared");
+	assert.equal(m.selected.line, 4);
 });
 test("keyboard and responsive layout preserve selection", (t) => {
 	const { doc } = setup(t);

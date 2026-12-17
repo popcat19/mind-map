@@ -17,6 +17,8 @@ import {
 
 import { mapInk } from "./palette.ts";
 
+export const MAP_WIDTH = 152;
+
 const symbols = {
 	now: "●",
 	next: "→",
@@ -36,6 +38,8 @@ export class Manager {
 	folded = new Set<number>();
 	cursor = 0;
 	detail = false;
+	actionIndex = 0;
+	feedback = "";
 	help = false;
 	offset = 0;
 	rows: Row[] = [];
@@ -79,30 +83,96 @@ export class Manager {
 		);
 		this.offset = 0;
 	}
-	reload(doc: Snapshot) {
+	reload(doc: Snapshot, target?: number) {
 		const old = this.selected;
+		const previous = this.doc;
+		const locate = (r: Row) =>
+			doc.rows.find(
+				(t) =>
+					t.line === r.line &&
+					t.label === r.label &&
+					t.path.join("\n") === r.path.join("\n"),
+			) ??
+			doc.rows.find(
+				(t) => t.label === r.label && t.path.join("\n") === r.path.join("\n"),
+			);
+		this.folded = new Set(
+			previous.rows
+				.filter((r) => this.folded.has(r.line))
+				.map((r) => locate(r)?.line)
+				.filter((n): n is number => n !== undefined),
+		);
 		this.doc = doc;
+		const line = target ?? (old && locate(old)?.line) ?? old?.line;
+		if (target !== undefined)
+			for (const parent of doc.rows.find((r) => r.line === target)?.parents ??
+				[])
+				this.folded.delete(parent);
+		this.refresh(line);
+		if (
+			line !== undefined &&
+			this.selected?.line !== line &&
+			old?.status !== "group"
+		) {
+			const nearest =
+				this.matching.find((r) => r.line >= line) ?? this.matching.at(-1);
+			if (nearest) this.refresh(nearest.line);
+		}
+		this.detail =
+			this.detail &&
+			this.selected?.line === line &&
+			this.selected?.status !== "group" &&
+			!!this.selected;
+	}
+	get options() {
+		const row = this.selected;
+		return [
+			{
+				key: "Space",
+				label:
+					row?.status === "done" ? "Review reopening" : "Review completion",
+				action: "check",
+			},
+			{ key: "p", label: "Pin", action: "pin" },
+			{ key: "a", label: "Add below", action: "add" },
+		] as const;
+	}
+	get backLabel() {
+		if (this.detail || this.help) return "Back";
+		if (this.query) return "Clear search";
+		return this.selected?.parents.length ? "Parent" : "Quit";
+	}
+	get enterLabel() {
+		const row = this.selected;
+		if (!row) return "";
+		if (row.status !== "group") return "Details";
+		if (this.folded.has(row.line)) return "Expand";
+		return this.lastChild.has(row.line) ? "Open" : "Add task";
+	}
+	setQuery(query: string) {
+		this.query = clean(query).trim();
 		this.folded.clear();
 		this.detail = false;
-		const same = doc.rows.find(
-			(r) =>
-				r.label === old?.label && r.path.join("\n") === old.path.join("\n"),
-		);
-		this.refresh(same?.line ?? old?.line);
+		this.refresh();
+		this.feedback = this.query
+			? `${this.matching.length} matching ${this.matching.length === 1 ? "task" : "tasks"}`
+			: "Search cleared";
 	}
 	key(data: string): Action | undefined {
+		this.feedback = "";
 		const up = data === "k" || matchesKey(data, "up"),
 			down = data === "j" || matchesKey(data, "down");
-		const esc = matchesKey(data, "escape");
-		const enter = matchesKey(data, "enter");
+		const esc = matchesKey(data, "escape"),
+			enter = matchesKey(data, "enter");
+		const left = data === "h" || matchesKey(data, "left"),
+			right = data === "l" || matchesKey(data, "right");
 		if (data === "q" || matchesKey(data, "ctrl+c")) return "close";
 		if (this.help) {
-			if (up || down) {
-				this.offset = Math.max(0, this.offset + (down ? 1 : -1));
-				return;
+			if (up || down) this.offset = Math.max(0, this.offset + (down ? 1 : -1));
+			if (esc || left || data === "?") {
+				this.help = false;
+				this.offset = 0;
 			}
-			this.offset = 0;
-			this.help = false;
 			return;
 		}
 		if (data === "?") {
@@ -110,15 +180,37 @@ export class Manager {
 			this.help = true;
 			return;
 		}
-		if (esc) {
-			if (this.detail) {
+		const row = this.selected;
+		if (this.detail) {
+			if (esc || left) {
 				this.detail = false;
 				this.offset = 0;
 				return;
 			}
+			if (up || down) {
+				this.actionIndex = Math.max(
+					0,
+					Math.min(this.options.length - 1, this.actionIndex + (down ? 1 : -1)),
+				);
+				return;
+			}
+			if (enter) return this.options[this.actionIndex].action;
+			if (matchesKey(data, "pageUp") || matchesKey(data, "pageDown")) {
+				this.offset = Math.max(
+					0,
+					this.offset + (matchesKey(data, "pageUp") ? -4 : 4),
+				);
+				return;
+			}
+		}
+		if (esc) {
 			if (this.query) {
-				this.query = "";
-				this.refresh();
+				this.setQuery("");
+				return;
+			}
+			const parent = row?.parents.at(-1);
+			if (parent !== undefined) {
+				this.refresh(parent);
 				return;
 			}
 			return "close";
@@ -126,53 +218,60 @@ export class Manager {
 		if (data === "r") return "reload";
 		if (data === "a") return "add";
 		if (data === "/") return "search";
-		if (data === "f") {
+		if (data === "f" || data === "F") {
 			this.filter =
-				filters[(filters.indexOf(this.filter) + 1) % filters.length];
+				filters[
+					(filters.indexOf(this.filter) +
+						(data === "f" ? 1 : -1) +
+						filters.length) %
+						filters.length
+				];
 			this.detail = false;
 			this.folded.clear();
 			this.refresh();
+			this.feedback = `Filter changed to ${this.filter}`;
 			return;
 		}
-		const row = this.selected;
 		if (!row) return;
-		if (this.detail && (up || down)) {
-			this.offset = Math.max(0, this.offset + (down ? 1 : -1));
-			return;
-		}
 		if (up || down) {
-			this.cursor = Math.min(
-				this.rows.length - 1,
-				Math.max(0, this.cursor + (down ? 1 : -1)),
-			);
+			const next = this.cursor + (down ? 1 : -1);
+			if (next < 0 || next >= this.rows.length)
+				this.feedback = up ? "First row" : "Last row";
+			else this.cursor = next;
 			return;
 		}
-		if (enter && row.status !== "group") {
-			this.detail = !this.detail;
-			this.offset = 0;
-			return;
+		if (row.status !== "group") {
+			if (data === "p") return "pin";
+			if (data === " ") return "check";
+			if ((enter || right) && !this.detail) {
+				this.detail = true;
+				this.actionIndex = 0;
+				this.offset = 0;
+				return;
+			}
 		}
-		if (data === "p" && row.status !== "group") return "pin";
-		if (data === " " && row.status !== "group") return "check";
-		const right = data === "l" || matchesKey(data, "right"),
-			left = data === "h" || matchesKey(data, "left");
-		if (this.detail && left) {
-			this.detail = false;
-			return;
-		}
-		if (left && (row.status !== "group" || this.folded.has(row.line))) {
+		const folded = this.folded.has(row.line);
+		if (left && (row.status !== "group" || folded)) {
 			const parent = row.parents.at(-1);
-			if (parent) this.refresh(parent);
+			if (parent !== undefined) this.refresh(parent);
+			else this.feedback = "Top level";
 			return;
 		}
-		if (right && !this.folded.has(row.line)) {
-			if (this.rows[this.cursor + 1]?.parents.includes(row.line)) this.cursor++;
+		if (row.status !== "group") return;
+		if ((right || enter) && !folded) {
+			if (this.lastChild.has(row.line)) this.cursor++;
+			else return "add";
 			return;
 		}
-		if (row.status === "group" && (right || left || enter || data === " ")) {
-			if (this.folded.has(row.line)) this.folded.delete(row.line);
+		if (right || left || enter || data === " ") {
+			if (!folded && !this.lastChild.has(row.line)) {
+				this.feedback = "Empty group";
+				return;
+			}
+			if (folded) this.folded.delete(row.line);
 			else this.folded.add(row.line);
 			this.refresh();
+			this.feedback = (folded ? "Expanded " : "Folded ") + row.label;
 		}
 	}
 	private guides(row: Row) {
@@ -184,7 +283,20 @@ export class Manager {
 			})
 			.join("");
 	}
-	render(width: number, height: number, theme: Theme, pinned?: number) {
+	render(
+		columnsAvailable: number,
+		rowsAvailable: number,
+		theme: Theme,
+		pinned?: number,
+		blocked = false,
+	) {
+		const width = Math.min(columnsAvailable, MAP_WIDTH);
+		const height = Math.min(
+			rowsAvailable,
+			Math.max(21, this.help ? 34 : this.rows.length + 11),
+		);
+		const roomy = height >= 18;
+		const footerRows = height >= 12 ? 2 : 1;
 		const ink = mapInk(theme);
 		const limit = (s: string, w = width) => truncateToWidth(s, Math.max(1, w));
 		const fit = (s: string, w: number) => {
@@ -195,7 +307,7 @@ export class Manager {
 		const split = width >= 72 && !this.help;
 		const framed = width >= 32 && height >= 11;
 		const inner = framed ? width - 4 : width;
-		const left = split ? Math.min(88, Math.floor(inner * 0.45)) : inner;
+		const left = split ? Math.floor(inner * 0.51) : inner;
 		const right = split ? inner - left - 3 : inner;
 		const side = ink("edge", "│");
 		const box = (s: string) =>
@@ -215,15 +327,15 @@ export class Manager {
 			`${items.filter((r) => r.status === "done").length}/${items.length}`;
 		const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 		const shortcut = (key: string, action: string) =>
-			ink("key", key) + ink("body", ` ${action}`);
+			ink("heading", key, "surface") + ink("body", ` ${action}`);
 		const total = this.matching.length;
+		const tasks = this.doc.rows.filter((r) => r.status !== "group");
+		const complete = tasks.filter((r) => r.status === "done").length;
+		const progress = Math.round((12 * complete) / Math.max(1, tasks.length));
 		const summary =
 			ink("heading", `Filter: ${titleCase(this.filter)}`) +
 			ink("body", ` · ${total} ${total === 1 ? "task" : "tasks"}`);
-		const overall = ink(
-			"body",
-			`Overall: ${count(this.doc.rows.filter((r) => r.status !== "group"))} done`,
-		);
+		const overall = ink("body", `Overall: ${complete}/${tasks.length} done`);
 		const lines: string[] = [];
 		if (height >= 8) {
 			const title = ink("heading", `Map: ${this.doc.title}`);
@@ -237,13 +349,16 @@ export class Manager {
 			);
 		}
 		if (visibleWidth(summary + overall) + 3 <= width)
-			lines.push(`${summary}   ${overall}`);
+			lines.push(
+				`${summary}   ${overall}${width >= 72 ? `  ${ink("done", "━".repeat(progress))}${ink("edge", "─".repeat(12 - progress))}` : ""}`,
+			);
 		else {
 			lines.push(limit(summary));
 			if (height >= 7) lines.push(limit(overall));
 		}
 		if (this.query && height >= 7)
 			lines.push(limit(ink("body", `Search: ${this.query}`)));
+		if (roomy) lines.push("");
 		const panel =
 			row?.status === "group"
 				? "Group details"
@@ -256,10 +371,13 @@ export class Manager {
 				this.help
 					? box(ink("heading", "?  Keys"))
 					: this.detail && !split
-						? box(ink("heading", "› Task details"))
+						? box(ink("heading", blocked ? "  Task details" : "› Task details"))
 						: columns(
-								ink("heading", this.detail ? "  Task tree" : "› Task tree"),
-								ink("heading", this.detail ? `› ${panel}` : panel),
+								ink(
+									"heading",
+									this.detail || blocked ? "  Task tree" : "› Task tree",
+								),
+								ink("heading", this.detail && !blocked ? `› ${panel}` : panel),
 							),
 			);
 		if (framed)
@@ -269,63 +387,111 @@ export class Manager {
 					`├${split ? `${"─".repeat(left + 2)}┼${"─".repeat(right + 2)}` : "─".repeat(width - 2)}┤`,
 				),
 			);
-		const h = Math.max(1, height - lines.length - (framed ? 2 : 1));
+		const statusRow = height >= 15;
+		const h = Math.max(
+			1,
+			height - lines.length - (framed ? 1 : 0) - footerRows - Number(statusRow),
+		);
 		const help = [
-			"j/k or arrows  Move",
-			"h/l  Parent or child",
-			"Enter  Inspect or fold",
-			"Space  Review checkbox",
-			"p  Pin or unpin task",
-			"a  Add below selection",
-			"/  Search    f  Filter",
-			"r  Reload    Esc  Back",
-			"q  Close",
+			ink("heading", "Browse"),
+			"↑/↓ or j/k   Move between rows",
+			"Enter or →   Expand, go inside or open task actions",
+			"Esc          Back one level or clear search",
+			"← or h       Fold group or go to parent",
+			"Space        Fold group or review checkbox",
+			"",
+			ink("heading", "Task actions"),
+			"↑/↓ or j/k   Choose action",
+			"Enter        Use selected action",
+			"PgUp/PgDn    Read long task text",
+			"p            Pin or unpin and return to chat",
+			"a            Add below selection",
+			"",
+			ink("heading", "Map"),
+			"f / F        Next / previous filter",
+			"/            Search task or group",
+			"r            Reload file",
+			"q            Return to chat",
 			"● Now  → Next  ◇ Idea  ○ Open  ✓ Done",
-			"◆ Pinned  › Selected",
-			"▸ Folded  ▾ Expanded  [n] Hidden tasks",
+			"◆ Pinned  ▸ Folded  ▾ Expanded",
 			`File: ${clean(this.doc.file)}`,
 		];
+		const actions = this.options.map((o) => ({
+			...o,
+			label: o.action === "pin" && pinned === row?.line ? "Unpin" : o.label,
+		}));
 		const detail: string[] = [];
+		const actionLines: string[] = [];
+		const actionWidth = Math.min(right, 34);
 		if (row) {
-			if (row.path.length)
-				detail.push(ink("group", `⌂ ${row.path.join(" › ")}`));
+			if (row.path.length) detail.push(ink("group", row.path.join(" › ")));
 			detail.push(ink("heading", row.label));
 			if (row.status === "group") {
 				const group = this.matching.filter((t) => t.parents.includes(row.line));
+				const folded = this.folded.has(row.line);
 				detail.push(
 					ink(
 						"body",
-						`${this.folded.has(row.line) ? "Folded" : "Expanded"} · ${count(group)} done`,
+						`${folded ? "Folded" : "Expanded"} · ${count(group)} done in view`,
 					),
-					`${shortcut("Enter", this.folded.has(row.line) ? "Expand" : "Fold")}   ${shortcut("a", "Add below")}`,
-					"",
 				);
+				if (roomy) detail.push("");
+				detail.push(
+					`${shortcut("Enter", this.enterLabel)}   ${shortcut("a", "Add below")}`,
+				);
+				if (group.length) detail.push("", ink("detail", "In this group"));
 				for (const t of group.slice(0, h))
 					detail.push(taskMark(ink, t) + ink("body", ` ${t.label}`));
 			} else {
 				detail.push(
 					taskMark(ink, row) +
-						ink("body", ` Status: ${titleCase(row.status)} · Line ${row.line}`),
-					ink("edge", "─".repeat(Math.min(36, right))),
-					shortcut(
-						"Space",
-						row.status === "done" ? "Review reopening" : "Review completion",
-					),
-					`${shortcut("p", pinned === row.line ? "Unpin" : "Pin")}   ${shortcut("a", "Add below")}`,
+						ink(
+							"body",
+							` Status: ${titleCase(row.status)} · Line ${row.line}`,
+						) +
+						(row.line === pinned ? ink("pin", "  ◆ Pinned") : ""),
 				);
+				if (roomy) detail.push("");
+				if (h >= 8) detail.push(ink("detail", "Actions"));
+				for (const [i, o] of actions.entries()) {
+					const active = this.detail && this.actionIndex === i && !blocked;
+					const label = `${(active ? "› " : "  ") + o.key} ${o.label}`;
+					actionLines.push(
+						ink(
+							active ? "heading" : "body",
+							fit(label, actionWidth),
+							active ? "focus" : "surface",
+						),
+					);
+				}
 			}
-		}
+		} else
+			detail.push(
+				ink("body", "No matching tasks."),
+				this.query ? "Esc clears the search." : "Use f to change the filter.",
+			);
 		const body = (this.help ? help : detail).flatMap((t) =>
 			wrapTextWithAnsi(t, right),
 		);
-		this.offset = Math.min(this.offset, Math.max(0, body.length - h));
+		const nActions = this.help
+			? 0
+			: Math.min(actionLines.length, Math.max(0, h - (this.detail ? 0 : 2)));
+		const bodyHeight = h - nActions;
+		this.offset = Math.min(this.offset, Math.max(0, body.length - bodyHeight));
+		const preview = body.slice(this.offset, this.offset + bodyHeight);
+		if (nActions) {
+			const first = this.detail
+				? Math.max(0, this.actionIndex - nActions + 1)
+				: 0;
+			preview.push(...actionLines.slice(first, first + nActions));
+		}
 		const start = Math.min(
 			Math.max(0, this.rows.length - h),
 			Math.max(0, this.cursor - Math.floor(h / 2)),
 		);
 		for (let i = 0; i < h; i++) {
 			if (this.help || (this.detail && !split)) {
-				lines.push(box(body[i + this.offset] ?? ""));
+				lines.push(box(preview[i] ?? ""));
 				continue;
 			}
 			const r = this.rows[start + i];
@@ -354,14 +520,14 @@ export class Manager {
 						)
 					: r.label;
 				const prefix =
-					(active ? "›" : " ") +
+					(active && !blocked && !this.detail ? "›" : " ") +
 					(r.line === pinned ? "◆" : " ") +
 					this.guides(r);
 				if (active)
 					label = ink(
 						"heading",
 						fit(`${prefix + glyph} ${name}${tag}${badge}`, left),
-						true,
+						this.detail || blocked ? true : "focus",
 					);
 				else
 					label =
@@ -373,39 +539,103 @@ export class Manager {
 						(tag ? ink("detail", tag) : "");
 			} else if (!this.rows.length && !i)
 				label = "No matches · / search · f filter";
-			lines.push(columns(label, body[i + this.offset] ?? ""));
+			lines.push(columns(label, preview[i] ?? ""));
 		}
 		if (framed) lines.push(rule(false));
-		const footer: string[] = [];
-		const hint = (key: string, action: string) => {
-			const label = shortcut(key, action);
-			if (visibleWidth([...footer, label].join("  ")) <= width)
-				footer.push(label);
-		};
-		if (this.help || this.detail) {
-			hint("Esc", "Back");
-			hint("j/k", "Scroll");
-		} else {
-			if (split) {
-				hint("j/k", "Move");
-				hint("h/l", "Fold");
-				hint("r", "Reload");
-			} else if (row)
-				hint(
-					"Enter",
-					row.status === "group"
-						? this.folded.has(row.line)
-							? "Expand"
-							: "Fold"
-						: "Details",
-				);
-			hint("?", "Keys");
-			hint("q", "Quit");
-			hint("f", "Filter");
-			hint("/", "Find");
-			if (!split) hint("j/k", "Move");
+		if (statusRow) {
+			const note = this.help || blocked ? "" : this.feedback;
+			const pos = this.rows.length
+				? `Row ${this.cursor + 1} of ${this.rows.length}`
+				: "";
+			lines.push(
+				blocked
+					? ""
+					: limit(
+							note
+								? ink("done", `  ${note}`)
+								: ink(
+										"detail",
+										this.help
+											? "  Keyboard shortcuts"
+											: this.detail
+												? "  Choose an action"
+												: `  ${pos}`,
+									),
+						),
+			);
 		}
-		lines.push(footer.join("  "));
-		return lines.slice(0, height);
+		const hints = (pairs: string[][]) => {
+			const result: string[] = [];
+			for (const [key, action] of pairs) {
+				if (!action) continue;
+				const s = shortcut(key, action);
+				if (visibleWidth([...result, s].join("  ")) <= width) result.push(s);
+			}
+			return result.join("  ");
+		};
+		const primary = this.help
+			? [
+					["Esc", "Back"],
+					["j/k", "Scroll"],
+				]
+			: this.detail
+				? [
+						["Enter", actions[this.actionIndex].label.split(" ")[0]],
+						["Esc", "Back"],
+						["j/k", "Choose"],
+						["PgUp/Dn", body.length > bodyHeight ? "Scroll" : ""],
+					]
+				: [
+						["Enter", this.enterLabel],
+						["Esc", this.backLabel],
+						["j/k", row ? "Move" : ""],
+						[
+							"Space",
+							row?.status === "group"
+								? this.folded.has(row.line)
+									? "Expand"
+									: "Fold"
+								: row
+									? "Review"
+									: "",
+						],
+						["p", row && row.status !== "group" ? actions[1].label : ""],
+						["a", "Add"],
+					];
+		const common = [
+			["?", "Keys"],
+			["q", "Quit"],
+			["f", "Filter"],
+			["/", "Find"],
+			["r", "Reload"],
+		];
+		if (footerRows === 2) {
+			lines.push(hints(primary));
+			lines.push(
+				hints(
+					this.help
+						? [
+								["?", "Back"],
+								["q", "Quit"],
+							]
+						: common,
+				),
+			);
+		} else lines.push(hints([...primary, ...common]));
+		if (
+			!statusRow &&
+			this.feedback &&
+			!this.help &&
+			!blocked &&
+			footerRows === 2
+		)
+			lines[lines.length - 1] = limit(ink("done", this.feedback));
+		const margin = " ".repeat(Math.floor((columnsAvailable - width) / 2));
+		const top = Math.min(2, Math.floor((rowsAvailable - height) / 2));
+		return [
+			...Array<string>(top).fill(""),
+			...lines.slice(0, height).map((line) => margin + line),
+			...Array<string>(rowsAvailable - height - top).fill(""),
+		];
 	}
 }

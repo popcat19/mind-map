@@ -58,7 +58,17 @@ export function mapInk(theme: Theme, palette = local) {
 			? "dark"
 			: "light") === theme.appearance &&
 		(theme.name === "system" || theme.name?.startsWith("pmd-"));
-	return (role: Role, text: string, selected = false) => {
+	return (
+		role: Role,
+		text: string,
+		selected: boolean | "focus" | "surface" = false,
+	) => {
+		if (selected === "focus")
+			return theme.style(text, {
+				fg: usePalette && palette ? palette.base00 : theme.colors?.selectedBg,
+				bg: usePalette && palette ? palette.base06 : theme.colors?.mdHeading,
+				bold: true,
+			});
 		const [slot, token] = roles[role];
 		return theme.style(text, {
 			fg: usePalette && palette ? palette[slot] : token,
@@ -67,7 +77,7 @@ export function mapInk(theme: Theme, palette = local) {
 					? palette.base02
 					: "selectedBg"
 				: undefined,
-			bold: selected || role === "heading" || role === "key",
+			bold: selected === true || role === "heading" || role === "key",
 		});
 	};
 }

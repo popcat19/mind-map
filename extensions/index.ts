@@ -226,10 +226,14 @@ export default function mindMap(pi: ExtensionAPI) {
 					const latest = readMap(requested);
 					if (latest.revision !== manager.doc.revision)
 						throw Error("Map changed. Reopen it before pinning.");
-					if (pin?.row.line === row.line) clear(ctx);
-					else {
+					if (pin?.row.line === row.line) {
+						clear(ctx);
+						ctx.ui.notify(`Unpinned · ${row.label}`, "info");
+					} else {
 						pin = { doc: latest, row, note: "" };
 						paint(ctx);
+						if (!config(ctx).showProgress)
+							ctx.ui.notify(`Pinned · ${row.label}`, "info");
 					}
 				}
 			} catch (e) {
