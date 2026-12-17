@@ -29,14 +29,23 @@ function mark(ink: Ink, r: Row) {
 function band(ink: Ink, label: string, width: number) {
 	return ink("heading", fit(label, width), "band");
 }
+function gutter(line: number, digits: number) {
+	return `${String(line).padStart(digits)} `;
+}
+function stripe(ink: Ink, text: string, width: number, index: number) {
+	return index % 2 ? ink("body", fit(text, width), "stripe") : text;
+}
 function treeLabel(
 	m: Manager,
 	r: Row,
 	ink: Ink,
 	width: number,
+	digits: number,
+	index: number,
 	pinned: number | undefined,
 	blocked: boolean,
 ) {
+	const number = gutter(r.line, digits);
 	const active = r === m.selected,
 		focus = active && !m.detail && !blocked;
 	const folded = r.status === "group" && m.folded.has(r.line);
@@ -57,27 +66,28 @@ function treeLabel(
 	const name = badge
 		? truncateToWidth(
 				r.label,
-				Math.max(1, width - visibleWidth(guide + badge) - 4),
+				Math.max(1, width - number.length - visibleWidth(guide + badge) - 4),
 			)
 		: r.label;
 	if (active) {
 		const prefix = (focus ? "›" : " ") + (r.line === pinned ? "◆" : " ");
 		return ink(
 			"heading",
-			fit(`${prefix}${guide}${glyph} ${name}${tag}${badge}`, width),
+			fit(`${number}${prefix}${guide}${glyph} ${name}${tag}${badge}`, width),
 			focus ? "focus" : true,
 		);
 	}
 	if (r.status === "group" && !r.parents.length)
-		return band(ink, `  ${glyph} ${name}${badge}`, width);
-	return (
+		return band(ink, `${number}  ${glyph} ${name}${badge}`, width);
+	const text =
+		ink("edge", number) +
 		(r.line === pinned ? ink("pin", " ◆") : "  ") +
 		ink("edge", guide) +
 		(r.status === "group" ? ink(role, glyph) : mark(ink, r)) +
 		ink(role, ` ${name}`) +
 		(badge ? ink("key", badge) : "") +
-		(tag ? ink("detail", tag) : "")
-	);
+		(tag ? ink("detail", tag) : "");
+	return stripe(ink, text, width, index);
 }
 function helpLines(ink: Ink, file: string) {
 	const hint = (keys: string[], label: string) =>
@@ -383,7 +393,9 @@ export function renderMap(
 		Math.max(0, m.rows.length - h),
 		Math.max(0, m.cursor - Math.floor(h / 2)),
 	);
+	const digits = String(m.doc.rows.at(-1)?.line ?? 1).length;
 	const detail: string[] = [];
+	const groupLines: string[] = [];
 	const actions = m.options.map((o) => ({
 		...o,
 		label: o.action === "pin" && pinned === row?.line ? "Unpin" : o.label,
@@ -401,8 +413,16 @@ export function renderMap(
 				),
 			);
 			if (group.length) detail.push(band(ink, " In this group", right));
-			for (const t of group.slice(0, h))
-				detail.push(mark(ink, t) + ink("body", ` ${t.label}`));
+			for (const [index, t] of group.entries()) {
+				if (groupLines.length >= h) break;
+				const prefix = `${ink("edge", gutter(t.line, digits))}${mark(ink, t)} `;
+				const indent = visibleWidth(prefix);
+				const wrapped = wrapTextWithAnsi(t.label, Math.max(1, right - indent));
+				for (const [i, line] of wrapped.entries()) {
+					const text = (i ? " ".repeat(indent) : prefix) + ink("body", line);
+					groupLines.push(stripe(ink, text, right, index));
+				}
+			}
 		} else {
 			detail.push(
 				mark(ink, row) +
@@ -411,7 +431,9 @@ export function renderMap(
 			);
 		}
 	} else detail.push("No matching tasks.");
-	const body = detail.flatMap((s) => wrapTextWithAnsi(s, right));
+	const body = detail
+		.flatMap((s) => wrapTextWithAnsi(s, right))
+		.concat(groupLines);
 	const showActions =
 		!m.help && row && row.status !== "group" && (split || m.detail);
 	const n = showActions ? Math.min(3, Math.max(0, h - (m.detail ? 0 : 3))) : 0;
@@ -452,7 +474,7 @@ export function renderMap(
 		let label = "";
 		if (r) {
 			controls.add(margin, lines.length, left, { row: index });
-			label = treeLabel(m, r, ink, left, pinned, blocked);
+			label = treeLabel(m, r, ink, left, digits, index, pinned, blocked);
 		} else if (!m.rows.length && !i) label = "No matches";
 		lines.push(columns(label, preview[i] ?? ""));
 	}

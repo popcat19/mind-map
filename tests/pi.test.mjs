@@ -10,7 +10,11 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import {
+	backgroundAnsi,
+	parseColor,
+	visibleWidth,
+} from "@earendil-works/pi-tui";
 import register from "../extensions/index.ts";
 import { filters, matches, parse, plan, readMap } from "../pi/document.ts";
 import { Manager } from "../pi/manager.ts";
@@ -124,6 +128,69 @@ test("Stylix roles respect the active appearance and foreground hierarchy", (t) 
 	assert.equal(readPalette(file), undefined);
 	writeFileSync(file, "invalid");
 	assert.equal(readPalette(file), undefined);
+});
+test("striping stays distinct when theme colors resolve to the same background", () => {
+	for (const [appearance, hex] of [
+		["dark", "#231010"],
+		["light", "#fbcac8"],
+	]) {
+		for (const mode of ["truecolor", "256color"]) {
+			const color = parseColor(hex);
+			const ink = mapInk({
+				name: "custom",
+				appearance,
+				colors: { customMessageBg: color, userMessageBg: color },
+				getColorMode: () => mode,
+				style: (_, style) => backgroundAnsi(style.bg, mode),
+			});
+			assert.notEqual(
+				ink("body", "row", "stripe"),
+				ink("heading", "header", "band"),
+			);
+		}
+	}
+});
+test("tree and preview keep source lines across filtering and folding", (t) => {
+	const m = new Manager(setup(t).doc);
+	const text =
+		"# List\n\n## Plan\nnotes\n- [ ] First #now\n\n- [x] Second\n\n## More\n- [ ] Third #now";
+	m.reload({ ...m.doc, text, ...parse(text) });
+	const draw = () => m.render(108, 24, plain).join("\n");
+	assert.match(draw(), / 3 › ▾ Plan/);
+	assert.match(draw(), / 5 {3}├─● First/);
+	assert.match(draw(), / 7 {3}└─✓ Second/);
+	assert.match(draw(), / 5 ● First/);
+	assert.match(draw(), / 7 ✓ Second/);
+	m.key("3");
+	assert.doesNotMatch(draw(), /Second/);
+	assert.match(draw(), /10 .*● Third/);
+	m.key(" ");
+	assert.match(draw(), / 3 › ▸ Plan/);
+	assert.match(draw(), /10 .*● Third/);
+	assert.match(draw(), / 5 ● First/);
+});
+test("zebra follows list position and keeps wrapped lines together", (t) => {
+	const m = new Manager(setup(t).doc);
+	const text =
+		"# Map\n## Plan\n- [ ] One #now\n\n- [ ] Two long words that wrap in the inspector #now\n- [ ] Three";
+	m.reload({ ...m.doc, text, ...parse(text) });
+	const stripes = [];
+	const theme = {
+		style(text, style) {
+			if (style.bg === "userMessageBg") stripes.push(text.trim());
+			return text;
+		},
+	};
+	const lines = m.render(72, 22, theme);
+	assert(lines.every((line) => visibleWidth(line) <= 72));
+	assert(stripes.some((s) => s.includes("● One")));
+	assert(stripes.some((s) => s.includes("5 ● Two")));
+	assert(stripes.some((s) => s.includes("inspector")));
+	assert(!stripes.some((s) => s.includes("Plan")));
+	stripes.length = 0;
+	m.key("j");
+	m.render(72, 22, theme);
+	assert(!stripes.some((s) => s.includes("One")));
 });
 test("monochrome guides track visible siblings, pins and task status", (t) => {
 	const m = new Manager(setup(t).doc);
@@ -594,7 +661,7 @@ test("quiet group and inspector bands separate the path from the title", (t) => 
 	const styleOf = (label) => spans.find((s) => s.text.trim() === label)?.style;
 	m.key("j");
 	draw();
-	assert.equal(styleOf("▾ Main").bg, "customMessageBg");
+	assert.equal(styleOf("2   ▾ Main").bg, "customMessageBg");
 	assert.equal(styleOf("In this group").bg, "customMessageBg");
 	m.key("j");
 	const frame = draw();

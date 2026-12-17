@@ -3,7 +3,13 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { type Color, parseColor } from "@earendil-works/pi-tui";
+import {
+	backgroundAnsi,
+	type Color,
+	indexedColor,
+	mixColors,
+	parseColor,
+} from "@earendil-works/pi-tui";
 
 const roles = {
 	heading: ["base06", "mdHeading"],
@@ -59,11 +65,33 @@ export function mapInk(theme: Theme, palette = local) {
 			? "dark"
 			: "light") === theme.appearance &&
 		(theme.name === "system" || theme.name?.startsWith("pmd-"));
+	const band =
+		usePalette && palette ? palette.base01 : theme.colors?.customMessageBg;
+	let stripe =
+		usePalette && palette
+			? mixColors(palette.base00, palette.base01, 0.65)
+			: theme.colors?.userMessageBg;
+	const mode = theme.getColorMode?.();
+	// Nearby theme colors can collapse into the same terminal color index.
+	if (
+		mode &&
+		stripe &&
+		band &&
+		backgroundAnsi(stripe, mode) === backgroundAnsi(band, mode)
+	) {
+		const dark = theme.appearance === "dark";
+		stripe =
+			mode === "256color"
+				? indexedColor(dark ? 234 : 254)
+				: mixColors(band, parseColor(dark ? "#000000" : "#ffffff"), 0.32);
+	}
 	return (
 		role: Role,
 		text: string,
-		selected: boolean | "focus" | "band" = false,
+		selected: boolean | "focus" | "band" | "stripe" = false,
 	) => {
+		if (selected === "stripe")
+			return theme.style(text, { bg: stripe ?? "userMessageBg" });
 		if (selected === "focus")
 			return theme.style(text, {
 				fg: usePalette && palette ? palette.base00 : theme.colors?.selectedBg,
@@ -75,9 +103,7 @@ export function mapInk(theme: Theme, palette = local) {
 			fg: usePalette && palette ? palette[slot] : token,
 			bg:
 				selected === "band"
-					? usePalette && palette
-						? palette.base01
-						: "customMessageBg"
+					? (band ?? "customMessageBg")
 					: selected
 						? usePalette && palette
 							? palette.base02
