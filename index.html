@@ -14,6 +14,7 @@
 	--pmd-8x: #231010;
 	--pmd-4x: #160909;
 	--pmd-surface: #381f1f;
+	--pmd-meta: #ad6f6f;
 	--pmd-chart-2: #82d2a8;
 	--pmd-chart-3: #a178be;
 	--pmd-chart-4: #f2ab83;
@@ -25,8 +26,9 @@
 		--pmd-80x: #584140;
 		--pmd-64x: #633b3b;
 		--pmd-8x: #fbcac8;
-		--pmd-4x: #ffdad8;
+		--pmd-4x: #ffdad9;
 		--pmd-surface: #e6b8b7;
+		--pmd-meta: #705554;
 		--pmd-chart-2: #006641;
 		--pmd-chart-3: #6d398e;
 		--pmd-chart-4: #873d00;
@@ -128,7 +130,7 @@ button[aria-pressed="true"],
 }
 input[type="search"] {
 	background: var(--pmd-4x);
-	border: 2px solid var(--pmd-64x);
+	border: 2px solid var(--pmd-surface);
 	border-radius: 10px;
 	cursor: text;
 	min-width: 120px;
@@ -136,8 +138,15 @@ input[type="search"] {
 	max-width: 100%;
 	margin-left: auto;
 }
-input::placeholder {
-	color: var(--pmd-80x);
+input[type="search"]:hover {
+	border-color: var(--pmd-80x);
+}
+input[type="search"]:focus {
+	border-color: var(--pmd-88x);
+}
+input[type="search"]::placeholder {
+	color: var(--pmd-meta);
+	opacity: 1;
 }
 .open {
 	position: relative;
