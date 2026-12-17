@@ -14,10 +14,15 @@ import { Controls, cap, type Hint } from "./controls.ts";
 import { clean, commit, plan, readMap, type Snapshot } from "./document.ts";
 import type { Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
+import type { RepoMap } from "./repo.ts";
+import { RepoView } from "./repo-view.ts";
 import { barRows } from "./view.ts";
 
 type Exit = "pin" | "close";
 export class MapScreen {
+	private repo?: RepoView;
+	private loadRepo?: () => RepoMap | undefined;
+	private hasTracker: boolean;
 	private input?: Input;
 	private pressed?: string;
 	private controls = new Controls();
@@ -36,13 +41,22 @@ export class MapScreen {
 		pin: () => number | undefined,
 		sync: (doc: Snapshot) => void,
 		finish: (action: Exit) => void,
+		browser?: Browser,
 	) {
+		this.hasTracker = browser?.hasTracker ?? true;
+		if (browser) {
+			this.repo = new RepoView(browser.map);
+			this.loadRepo = browser.load;
+			manager.hasRepo = true;
+			this.inRepo = browser.start;
+		}
 		this.manager = manager;
 		this.theme = theme;
 		this.pin = pin;
 		this.sync = sync;
 		this.finish = finish;
 	}
+	private inRepo = false;
 	invalidate() {
 		this.input?.invalidate();
 	}
@@ -87,7 +101,8 @@ export class MapScreen {
 			this.pressed = undefined;
 			const delta = event.wheelDelta ?? 0;
 			this.warning = "";
-			if (this.proposed) this.offset = Math.max(0, this.offset + delta);
+			if (this.inRepo) this.repo?.move(delta);
+			else if (this.proposed) this.offset = Math.max(0, this.offset + delta);
 			else if (!this.input) {
 				if (m.help || (m.detail && x >= m.detailStart))
 					m.offset = Math.max(0, m.offset + delta);
@@ -116,7 +131,9 @@ export class MapScreen {
 					this.approve = target.key === "approve";
 					this.handleInput("\r");
 				} else this.handleInput(target.key);
-			} else if (m.rows[target.row]) {
+			} else if (this.inRepo && this.repo)
+				this.repo.move(target.row - this.repo.cursor);
+			else if (m.rows[target.row]) {
 				m.cursor = target.row;
 				m.detail = false;
 				m.offset = 0;
@@ -160,6 +177,23 @@ export class MapScreen {
 				}
 				return;
 			}
+			if (data === "m" && this.repo && !m.help) {
+				if (this.inRepo && !this.hasTracker)
+					throw Error("No task tracker. Configure one with mind_map.");
+				this.inRepo = !this.inRepo;
+				return;
+			}
+			if (this.inRepo && this.repo) {
+				if (data === "q" || matchesKey(data, "escape"))
+					return this.finish("close");
+				if (data === "r") {
+					const map = this.loadRepo?.();
+					if (!map) throw Error("Repo map missing.");
+					this.repo.map = map;
+					this.repo.move(0);
+				} else this.repo.key(data);
+				return;
+			}
 			const action = m.key(data);
 			if (action === "close" || action === "pin") return this.finish(action);
 			if (action === "reload") {
@@ -182,6 +216,10 @@ export class MapScreen {
 	render(width: number, height: number) {
 		if (width !== this.controls.width || height !== this.controls.height)
 			this.pressed = undefined;
+		if (this.inRepo && this.repo) {
+			this.controls = this.repo.controls;
+			return this.repo.render(width, height, this.theme, this.warning);
+		}
 		const ink = mapInk(this.theme);
 		if (this.proposed) {
 			const w = Math.min(width, 80);
@@ -312,11 +350,18 @@ export class MapScreen {
 	}
 }
 
+type Browser = {
+	map: RepoMap;
+	load: () => RepoMap | undefined;
+	start: boolean;
+	hasTracker: boolean;
+};
 export function openMap(
 	ctx: ExtensionContext,
 	manager: Manager,
 	pin: () => number | undefined,
 	sync: (doc: Snapshot) => void,
+	browser?: Browser,
 ) {
 	return ctx.ui.custom<Exit>(
 		(host, theme, _keys, done) => {
@@ -326,7 +371,7 @@ export function openMap(
 					? new TuiAltScreen(host.terminal, false, undefined, { mouse: true })
 					: undefined;
 			const viewport: TUI = child ?? host;
-			const screen = new MapScreen(manager, theme, pin, sync, done);
+			const screen = new MapScreen(manager, theme, pin, sync, done, browser);
 			let active = false;
 			function restore() {
 				if (!child || !active) return;

@@ -15,6 +15,7 @@ import { renderMap } from "./view.ts";
 export type Action = "search" | "reload" | "check" | "pin" | "add" | "close";
 export class Manager {
 	filter: Filter;
+	hasRepo = false;
 	query = "";
 	folded = new Set<number>();
 	cursor = 0;

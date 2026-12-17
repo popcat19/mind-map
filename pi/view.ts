@@ -201,6 +201,7 @@ function contextBar(
 				["r", "Reload"],
 				["q", "Quit"],
 			];
+	if (m.hasRepo && !m.help) hints.unshift(["m", "Repo"]);
 	if (split && width < 64) hints.unshift(...primary.splice(2));
 	primary.push(...nav);
 	const left = ink("heading", ` ${mode} `, true);
@@ -388,6 +389,9 @@ export function renderMap(
 					ink("body", ` Status: ${title(row.status)} · Line ${row.line}`) +
 					(row.line === pinned ? ink("pin", "  ◆ Pinned") : ""),
 			);
+			if (row.description) detail.push("", ink("body", row.description));
+			if (row.progress) detail.push(ink("detail", `Progress: ${row.progress}`));
+			if (row.evidence) detail.push(ink("done", `Evidence: ${row.evidence}`));
 		}
 	} else detail.push("No matching tasks.");
 	const body = detail

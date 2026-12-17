@@ -1,15 +1,17 @@
 // Purpose: Resolve trusted Pi preferences and keep remembered paths local to each working directory.
 import { createHash, randomUUID } from "node:crypto";
 import {
+	existsSync,
 	mkdirSync,
 	readFileSync,
+	realpathSync,
 	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
-import { type Filter, filters } from "./document.ts";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { clean, type Filter, filters } from "./document.ts";
 
 export function expandPath(cwd: string, path: string, home = homedir()) {
 	return path.startsWith("~/") ? join(home, path.slice(2)) : resolve(cwd, path);
@@ -61,7 +63,12 @@ export function preferences(
 	const filter = prefs.defaultFilter ?? "all";
 	if (!filters.some((f) => f === filter))
 		throw Error("Invalid mindMap.defaultFilter.");
+	const agentWrites = prefs.agentWrites ?? "direct";
+	if (agentWrites !== "direct" && agentWrites !== "review")
+		throw Error("Expected mindMap.agentWrites direct or review.");
 	return {
+		agentWrites,
+		autoTrack: prefs.autoTrack !== false,
 		configured,
 		fallback: path(prefs.defaultPath ?? "./todo.md", cwd),
 		rememberPath: prefs.rememberPath === true,
@@ -71,11 +78,43 @@ export function preferences(
 	};
 }
 
+export function projectRoot(cwd: string) {
+	const base = realpathSync(cwd);
+	for (let dir = base; ; dir = dirname(dir)) {
+		if (existsSync(join(dir, ".git"))) return dir;
+		if (dirname(dir) === dir) return base;
+	}
+}
+export function inside(root: string, path: string) {
+	const rel = relative(root, path);
+	return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`);
+}
+export function trackerPath(root: string, path: string) {
+	const file = resolve(root, path);
+	if (
+		!path.trim() ||
+		clean(file) !== file ||
+		!file.toLowerCase().endsWith(".md") ||
+		!inside(root, file) ||
+		relative(root, file).split(sep).includes(".git") ||
+		file === join(root, "mind-map.md") ||
+		realpathSync(dirname(file)) !== dirname(file)
+	)
+		throw Error(
+			"Choose a project Markdown tracker in an existing directory without symlinks.",
+		);
+	return file;
+}
 // Separate files avoid read-modify-write races between Pi processes in different projects.
-export function pathMemory(cwd: string) {
+export function pathMemory(cwd: string, scope: "project" | "cwd" = "cwd") {
 	const root = process.env.XDG_STATE_HOME || join(homedir(), ".local", "state");
 	const key = createHash("sha256").update(resolve(cwd)).digest("hex");
-	const file = join(root, "pi", "mind-map", key);
+	const file = join(
+		root,
+		"pi",
+		"mind-map",
+		scope === "project" ? `project-${key}` : key,
+	);
 	return {
 		read() {
 			try {

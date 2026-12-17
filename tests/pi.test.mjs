@@ -872,7 +872,7 @@ test("keyboard and responsive layout preserve selection", (t) => {
 	assert.equal(m.rows.length, 2);
 });
 test("review can dismiss, request revision, approve or reopen", async (t) => {
-	const s = setup(t);
+	const s = setup(t, { agentWrites: "review" });
 	assert.equal((await s.run("list", { status: "now" })).total, 1);
 	assert.equal((await s.run("complete")).result, "dismissed");
 	s.ctx.ui.select = async () => "Request revision";
@@ -886,7 +886,7 @@ test("review can dismiss, request revision, approve or reopen", async (t) => {
 	assert.equal(s.contents(), content);
 });
 test("reject a concurrent change after approval", async (t) => {
-	const s = setup(t);
+	const s = setup(t, { agentWrites: "review" });
 	s.ctx.ui.select = async () => {
 		writeFileSync(s.file, "another edit");
 		return "Approve";
@@ -907,14 +907,14 @@ test("add after a heading, preserve CRLF, reject multiline changes", async (t) =
 	assert.throws(() => plan(s.doc, { action: "complete", line: 2 }));
 });
 test("cancelled or noninteractive proposals do not write", async (t) => {
-	const s = setup(t);
+	const s = setup(t, { agentWrites: "review" });
 	s.ctx.ui.select = async () => "Approve";
 	await s.run("complete", {}, AbortSignal.abort());
 	s.ctx.hasUI = false;
 	await assert.rejects(s.run("complete"), /operator/);
 	assert.equal(s.contents(), content);
 });
-test("live progress is session-local and follows the selected file", async (t) => {
+test("progress survives unpinning while the widget stays session-local", async (t) => {
 	const s = setup(t);
 	await s.run("progress", { text: "Measuring" });
 	assert(s.widget().includes("Measuring"));
@@ -924,7 +924,7 @@ test("live progress is session-local and follows the selected file", async (t) =
 	assert(s.widget().includes("Measuring"));
 	await s.command("off");
 	assert.equal(s.widget(), undefined);
-	assert.equal(s.contents(), content);
+	assert.match(s.contents(), / {2}Progress: Measuring/);
 	writeFileSync(join(s.cwd, "custom.md"), "- [ ] Another");
 	await s.command("custom.md");
 	assert.equal((await s.run("list")).total, 1);
