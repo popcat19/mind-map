@@ -158,22 +158,22 @@ test("filter count ignores folding and overall progress ignores search", (t) => 
 	const m = new Manager(setup(t).doc, "now");
 	const frame = (width = 108) => m.render(width, 14, plain).join("\n");
 	assert.match(frame(), /Filter: Now · 1 task +Overall: 1\/2 done/);
-	assert.match(frame(), /Task tree +│ Group details/);
+	assert.match(frame(), /Task tree .*┬.*Group details/);
 	m.key("h");
 	assert.match(frame(), /1 task/);
-	assert.match(frame(), /Enter Expand/);
+	assert.match(frame(), /Enter \] Expand/);
 	m.key("l");
 	m.key("j");
 	m.key("j");
 	assert.match(frame(), /Task details/);
 	assert.match(frame(), /Main › Small/);
 	assert.match(frame(), /Status: Now · Line 4/);
-	assert.match(frame(), /Space Review completion/);
-	assert.match(frame(44), /Enter Details +Esc Parent/);
-	assert.match(frame(44), /q Quit/);
+	assert.match(frame(), /Space \] Review completion/);
+	assert.match(frame(44), /Enter \] Details +\[ Esc \] Parent/);
+	assert.match(frame(44), /q \] Quit/);
 	for (const width of [24, 32, 44, 54, 72, 108]) {
 		const footer = frame(width).split("\n").at(-1);
-		assert.match(footer, /\? Keys/);
+		assert.match(footer, /\? \] Keys/);
 		assert.doesNotMatch(footer, /\.\.\.|…/);
 	}
 	m.query = "missing";
@@ -194,7 +194,7 @@ test("fold badges count filtered tasks and wide inspection keeps the tree", (t) 
 	m.key("j");
 	m.key("j");
 	m.key("\r");
-	assert.match(frame(88), /Task tree +│ › Task details/);
+	assert.match(frame(88), /Task tree .*┬.*› Task details/);
 	assert.doesNotMatch(frame(44), /Task tree/);
 	for (const w of [24, 32, 44, 71, 72, 108, 240])
 		for (const h of [8, 11, 16, 48]) {
@@ -225,7 +225,7 @@ test("in-map review defaults to dismiss, confirms explicitly and rejects stale e
 		for (const data of keys) screen.handleInput(data);
 	};
 	key("j", "j", " ");
-	assert.match(screen.render(44, 19).join("\n"), /\[Dismiss\]/);
+	assert.match(screen.render(44, 19).join("\n"), /\[ Dismiss \]/);
 	key("\r");
 	assert.equal(s.contents(), content);
 	key(" ", "\x1b[C", "\r");
@@ -250,23 +250,23 @@ test("focus follows the selected action and Escape backs out one level", (t) => 
 	};
 	const frame = () => screen.render(44, 19).join("\n");
 	press("\r", "\r", "\r");
-	assert.match(frame(), /› Space Review completion/);
+	assert.match(frame(), /› \[ Space \] Review completion/);
 	press("j");
-	assert.match(frame(), /› p Pin/);
-	assert.match(frame(), /Enter Pin +Esc Back/);
+	assert.match(frame(), /› \[ p \] Pin/);
+	assert.match(frame(), /Enter \] Pin +\[ Esc \] Back/);
 	press("k", "\r");
 	assert.match(frame(), /Review change/);
 	assert.doesNotMatch(frame(), /Choose an action|Task tree|Keys|Quit/);
 	press("\x1b");
 	assert.match(frame(), /Dismissed/);
-	assert.match(frame(), /› Space/);
+	assert.match(frame(), /› \[ Space \]/);
 	press("\x1b");
 	assert.equal(m.selected.line, 4);
-	assert.match(frame(), /Esc Parent/);
+	assert.match(frame(), /Esc \] Parent/);
 	press("\x1b");
 	assert.equal(m.selected.line, 3);
 	press(" ");
-	assert.match(frame(), /Enter Expand/);
+	assert.match(frame(), /Enter \] Expand/);
 	press("\r");
 	assert.equal(m.selected.line, 3);
 	press("\r");
@@ -303,10 +303,10 @@ test("one bright target across tree, action and review with filtered edit feedba
 	assert.match(focus[0], /Review completion/);
 	screen.handleInput("\r");
 	draw();
-	assert.deepEqual(focus, ["[Dismiss]"]);
+	assert.deepEqual(focus, ["[ Dismiss ]"]);
 	screen.handleInput("\x1b[C");
 	draw();
-	assert.deepEqual(focus, ["[Approve]"]);
+	assert.deepEqual(focus, ["[ Approve ]"]);
 	screen.handleInput("\r");
 	assert.match(draw(), /Completed · Hidden by now filter/);
 	assert.equal(m.detail, false);
@@ -326,6 +326,102 @@ test("search feedback counts tasks and keeps the selected result on clear", (t) 
 	m.key("\x1b");
 	assert.equal(m.feedback, "Search cleared");
 	assert.equal(m.selected.line, 4);
+});
+test("pointer tracks the current frame and uses the reviewed write path", (t) => {
+	const s = setup(t);
+	const m = new Manager(s.doc);
+	const screen = new MapScreen(
+		m,
+		plain,
+		() => undefined,
+		() => {},
+		() => {},
+	);
+	let width = 188,
+		height = 38;
+	const draw = () => screen.render(width, height);
+	const point = (label, dx = 0) => {
+		const frame = draw();
+		const y = frame.findIndex((line) => line.includes(label));
+		assert(y >= 0, label);
+		return {
+			width,
+			height,
+			x: visibleWidth(frame[y].slice(0, frame[y].indexOf(label))) + dx,
+			y,
+			button: "left",
+		};
+	};
+	const click = (where) => {
+		for (const type of ["press", "release", "click"])
+			screen.handleMouse({ ...where, type });
+	};
+	click(point("Now 1"));
+	assert.equal(m.filter, "now");
+	click(point("▾ Main"));
+	assert(m.folded.has(2));
+	click(point("▸ Main"));
+	assert(!m.folded.has(2));
+	screen.handleMouse({ ...point("▾ Main"), type: "wheel", wheelDelta: 1 });
+	assert.equal(m.selected.line, 3);
+	click(point("● First"));
+	assert(m.detail);
+	click(point("[ Space ] Review", 1));
+	assert.equal(s.contents(), content);
+	const old = point("[ Approve ]");
+	screen.handleMouse({ ...old, type: "press" });
+	width = 44;
+	height = 19;
+	draw();
+	screen.handleMouse({ ...old, type: "click" });
+	assert.equal(s.contents(), content);
+	click(point("[ Dismiss ]"));
+	assert.equal(s.contents(), content);
+	click(point("[ Space ] Review"));
+	click(point("[ Approve ]"));
+	assert.equal(s.contents(), content.replace("[ ]", "[x]"));
+	click(point("[ f ] Filter", 7));
+	assert.equal(m.filter, "next");
+});
+test("wide and dense maps use the available cells and bracket every shortcut", (t) => {
+	const s = setup(t);
+	const m = new Manager(s.doc);
+	for (const [width, height] of [
+		[24, 12],
+		[44, 19],
+		[72, 17],
+		[156, 32],
+		[300, 78],
+	]) {
+		const frame = m.render(width, height, plain);
+		assert.equal(frame.length, height);
+		assert(frame.every((line) => visibleWidth(line) <= width));
+		assert.match(frame.at(-2), /\[ Enter \]/);
+		assert.match(frame.at(-1), /\[ \? \]/);
+		if (width >= 32)
+			assert.equal(
+				visibleWidth(frame.find((line) => line.startsWith("╭"))),
+				width,
+			);
+	}
+	const full = m.render(300, 78, plain);
+	assert(full.some((line) => line.includes("Untagged")));
+	assert.equal(
+		full.findIndex((s) => s.includes("▾ Small")) -
+			full.findIndex((s) => s.includes("▾ Main")),
+		2,
+	);
+	const dense = m.render(44, 19, plain);
+	assert.equal(
+		dense.findIndex((s) => s.includes("▾ Small")) -
+			dense.findIndex((s) => s.includes("▾ Main")),
+		1,
+	);
+	assert.equal(preferences({}, s.cwd).nerdFont, false);
+	assert(preferences({ mindMap: { nerdFont: true } }, s.cwd).nerdFont);
+	const icons = new Manager(s.doc, "all", true).render(104, 24, plain);
+	assert(icons.some((line) => line.includes("󰙅")));
+	assert(icons.every((line) => visibleWidth(line) <= 104));
 });
 test("keyboard and responsive layout preserve selection", (t) => {
 	const { doc } = setup(t);

@@ -204,7 +204,7 @@ export default function mindMap(pi: ExtensionAPI) {
 					pathMemory(ctx.cwd).write(requested);
 				file = requested;
 				sync(ctx, first);
-				const manager = new Manager(first, prefs.filter);
+				const manager = new Manager(first, prefs.filter, prefs.nerdFont);
 				if (ctx.mode !== "tui") {
 					const tasks = first.rows
 						.filter((r) => matches(r, prefs.filter, ""))

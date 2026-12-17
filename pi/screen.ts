@@ -5,17 +5,21 @@ import {
 	matchesKey,
 	type TUI,
 	TuiAltScreen,
+	type TuiMouseEvent,
 	truncateToWidth,
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { Controls } from "./controls.ts";
 import { clean, commit, plan, readMap, type Snapshot } from "./document.ts";
-import { MAP_WIDTH, type Manager } from "./manager.ts";
+import type { Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
 
 type Exit = "pin" | "close";
 export class MapScreen {
 	private input?: Input;
+	private pressed?: string;
+	private controls = new Controls();
 	private proposed?: ReturnType<typeof plan>;
 	private offset = 0;
 	private warning = "";
@@ -71,7 +75,62 @@ export class MapScreen {
 		};
 		this.input = input;
 	}
+	handleMouse(event: TuiMouseEvent) {
+		const { x, y, button, type, width, height } = event;
+		const m = this.manager;
+		if (width !== this.controls.width || height !== this.controls.height) {
+			this.pressed = undefined;
+			return { handled: true, render: true };
+		}
+		if (type === "wheel") {
+			this.pressed = undefined;
+			const delta = event.wheelDelta ?? 0;
+			this.warning = "";
+			if (this.proposed) this.offset = Math.max(0, this.offset + delta);
+			else if (!this.input) {
+				if (m.help || (m.detail && x >= m.detailStart))
+					m.offset = Math.max(0, m.offset + delta);
+				else if (m.rows.length) {
+					m.detail = false;
+					m.offset = 0;
+					m.cursor = Math.max(0, Math.min(m.rows.length - 1, m.cursor + delta));
+					m.feedback = "";
+				}
+			}
+			return { handled: true, render: true };
+		}
+		const target = this.controls.at(x, y);
+		if (type === "press" && button === "left")
+			this.pressed = target ? JSON.stringify(target) : undefined;
+		if (
+			type === "click" &&
+			button === "left" &&
+			target &&
+			this.pressed === JSON.stringify(target)
+		) {
+			this.pressed = undefined;
+			if ("key" in target) {
+				if (target.key === "approve" || target.key === "dismiss") {
+					if (!this.proposed) return { handled: true };
+					this.approve = target.key === "approve";
+					this.handleInput("\r");
+				} else this.handleInput(target.key);
+			} else if ("filter" in target) {
+				this.controls.reset(0, 0);
+				m.setFilter(target.filter);
+			} else if (m.rows[target.row]) {
+				m.cursor = target.row;
+				m.detail = false;
+				m.offset = 0;
+				this.handleInput(m.selected?.status === "group" ? " " : "\r");
+			}
+			return { handled: true, render: true };
+		}
+		return target ? { handled: true, render: false } : undefined;
+	}
 	handleInput(data: string) {
+		this.controls.reset(0, 0);
+		this.pressed = undefined;
 		try {
 			this.warning = "";
 			if (matchesKey(data, "ctrl+c")) return this.finish("close");
@@ -122,6 +181,8 @@ export class MapScreen {
 		}
 	}
 	render(width: number, height: number) {
+		if (width !== this.controls.width || height !== this.controls.height)
+			this.pressed = undefined;
 		const ink = mapInk(this.theme);
 		if (this.proposed) {
 			const w = Math.min(width, 80);
@@ -130,15 +191,70 @@ export class MapScreen {
 				clean(this.manager.doc.file),
 				...this.proposed.summary.split("\n"),
 			].flatMap((s) => wrapTextWithAnsi(s, inner));
-			const space = Math.max(1, height - 5);
+			this.controls = new Controls();
+			this.controls.reset(width, height);
+			if (height < 8 || width < 20) {
+				const warning = truncateToWidth("Resize to review", width);
+				return [warning, ...Array<string>(Math.max(0, height - 1)).fill("")];
+			}
+			const compact = inner < 60;
+			const stacked = inner < 23;
+			const overhead = 5 + Number(compact) + Number(stacked);
+			const space = Math.max(1, height - overhead);
 			this.offset = Math.min(this.offset, Math.max(0, message.length - space));
 			const label =
-				message.length > space ? "Review · j/k Scroll" : "Review change";
-			const actions = `${ink("heading", this.approve ? " Dismiss " : "[Dismiss]", this.approve ? "surface" : "focus")}  ${ink("heading", this.approve ? "[Approve]" : " Approve ", this.approve ? "focus" : "surface")}`;
-			const hints =
-				inner >= 37
-					? "←/→ Select   Enter Confirm   Esc Back"
-					: "←/→  Enter  Esc Back";
+				message.length > space ? "Review · Scroll" : "Review change";
+			const top = Math.max(
+				0,
+				Math.floor((height - Math.min(message.length, space) - overhead) / 2),
+			);
+			const pad = " ".repeat(Math.floor((width - w) / 2));
+			const x = pad.length + 2,
+				y = top + 2 + Math.min(message.length, space);
+			const dismiss = ink(
+				"heading",
+				"[ Dismiss ]",
+				this.approve ? "surface" : "focus",
+			);
+			const approve = ink(
+				"heading",
+				"[ Approve ]",
+				this.approve ? "focus" : "surface",
+			);
+			const actions = stacked ? [dismiss, approve] : [`${dismiss} ${approve}`];
+			this.controls.add(x, y, visibleWidth(dismiss), { key: "dismiss" });
+			this.controls.add(
+				stacked ? x : x + visibleWidth(dismiss) + 1,
+				y + Number(stacked),
+				visibleWidth(approve),
+				{ key: "approve" },
+			);
+			const keys: [string, string][] = [
+				["Enter", "Confirm"],
+				["Esc", "Back"],
+				["←", "Select"],
+				["→", "Select"],
+			];
+			const hints = compact
+				? [
+						this.controls.hints(
+							ink,
+							keys.slice(0, inner < 30 ? 1 : 2),
+							x,
+							y + actions.length,
+							inner,
+							1,
+						),
+						this.controls.hints(
+							ink,
+							inner < 30 ? [["Esc", "Back"]] : keys.slice(2),
+							x,
+							y + actions.length + 1,
+							inner,
+							1,
+						),
+					]
+				: [this.controls.hints(ink, keys, x, y + 1, inner, 1)];
 			const bar = ink("edge", "─".repeat(Math.max(0, w - 2)));
 			const review = [
 				ink("edge", "╭") + bar + ink("edge", "╮"),
@@ -147,8 +263,8 @@ export class MapScreen {
 					...message
 						.slice(this.offset, this.offset + space)
 						.map((s) => ink("body", s)),
-					actions,
-					ink("body", hints),
+					...actions,
+					...hints,
 				].map((s) => {
 					const text = truncateToWidth(s, inner);
 					return (
@@ -160,8 +276,7 @@ export class MapScreen {
 				}),
 				ink("edge", "╰") + bar + ink("edge", "╯"),
 			];
-			const top = Math.max(0, Math.floor((height - review.length) / 2));
-			const pad = " ".repeat(Math.floor((width - w) / 2));
+
 			return [
 				...Array<string>(top).fill(""),
 				...review.map((line) => pad + truncateToWidth(line, w)),
@@ -175,23 +290,28 @@ export class MapScreen {
 			this.pin(),
 			!!this.input,
 		);
-		const dock = lines.findLastIndex((s) => s.trim().length > 0);
-		const available = Math.min(width, MAP_WIDTH);
-		const margin = " ".repeat(Math.floor((width - available) / 2));
+		this.controls = this.manager.controls;
 		if (this.input) {
-			if (dock > 0)
-				lines[dock - 1] =
-					margin +
-					truncateToWidth(
-						ink("heading", "Enter Submit   Esc Cancel"),
-						available,
-					);
-			lines[Math.max(0, dock)] =
-				margin + (this.input.render(available)[0] ?? "");
+			this.controls.reset(width, height);
+			if (height >= 2)
+				lines[height - 2] = this.controls.hints(
+					ink,
+					[
+						["Enter", "Submit"],
+						["Esc", "Cancel"],
+					],
+					0,
+					height - 2,
+					width,
+					1,
+				);
+			lines[height - 1] = this.input.render(width)[0] ?? "";
 		} else if (this.warning) {
-			lines[Math.max(0, dock)] =
-				margin +
-				truncateToWidth(ink("heading", `! ${this.warning}`), available);
+			this.controls.clearRow(height - 1);
+			lines[height - 1] = truncateToWidth(
+				ink("heading", `! ${this.warning}`),
+				width,
+			);
 		}
 		return lines.slice(-height);
 	}
@@ -208,7 +328,7 @@ export function openMap(
 			// Fullscreen Pi already owns the alternate buffer. Regular Pi lends its terminal until disposal.
 			const child =
 				host.mode === "regular"
-					? new TuiAltScreen(host.terminal, false, undefined, { mouse: false })
+					? new TuiAltScreen(host.terminal, false, undefined, { mouse: true })
 					: undefined;
 			const viewport: TUI = child ?? host;
 			const screen = new MapScreen(manager, theme, pin, sync, done);
@@ -232,6 +352,7 @@ export function openMap(
 					screen.handleInput(data);
 					if (!child || active) viewport.requestRender();
 				},
+				handleMouse: (event: TuiMouseEvent) => screen.handleMouse(event),
 				dispose: restore,
 			};
 			if (child) {

@@ -66,6 +66,7 @@ export function preferences(
 		fallback: path(prefs.defaultPath ?? "./todo.md", cwd),
 		rememberPath: prefs.rememberPath === true,
 		showProgress: prefs.showProgress !== false,
+		nerdFont: prefs.nerdFont === true,
 		filter: filter as Filter,
 	};
 }
