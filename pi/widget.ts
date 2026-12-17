@@ -1,22 +1,19 @@
-// Purpose: Track observed completions and show the current task above the Pi editor.
+// Purpose: Fit the session queue or automatic checklist above the Pi editor.
 import { lstatSync } from "node:fs";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type Row, readMap, type Snapshot } from "./document.ts";
 import { mapInk } from "./palette.ts";
 
+import { type Queue, taskKey, taskTitle } from "./queue.ts";
+
 const id = "mind-map";
-function title(row: Row) {
-	return row.status === "done"
-		? row.label.replace(/\s+#(?:now|next|idea)$/u, "")
-		: row.label;
-}
 // A checkbox edit can shift line numbers and leave a status tag on the checked title.
 function tasksByName(doc: Snapshot) {
 	const tasks = new Map<string, Row | null>();
 	for (const row of doc.rows) {
 		if (row.status === "group") continue;
-		const key = JSON.stringify([...row.path, title(row)]);
+		const key = taskKey(row);
 		tasks.set(key, tasks.has(key) ? null : row);
 	}
 	return tasks;
@@ -76,22 +73,32 @@ function lines(
 	ink: ReturnType<typeof mapInk>,
 	pin?: Row,
 	activity = "",
+	queue?: Queue,
 ) {
 	const { done, total, active, current, previous, other } = state;
 	const compact = height < 12;
 	const shown: Row[] = [];
-	if (height >= 18 && previous) shown.push(previous);
-	if (current) shown.push(current);
-
-	if (height >= 18 && !previous && other) shown.push(other);
-	const extra = active - shown.filter((r) => r.status === "now").length;
+	let extra = 0;
+	if (queue) {
+		const capacity = height < 18 ? 1 : Math.min(9, height - 15);
+		const history = queue.last;
+		if (history && queue.open.length < capacity) shown.push(history);
+		shown.push(...queue.open.slice(0, capacity));
+		extra = Math.max(0, queue.open.length - capacity);
+	} else {
+		if (height >= 18 && previous) shown.push(previous);
+		if (current) shown.push(current);
+		if (height >= 18 && !previous && other) shown.push(other);
+		extra = active - shown.filter((r) => r.status === "now").length;
+	}
 	const count = `${done}/${total}`;
 	const more = extra ? `  +${extra}` : "";
 	const label =
-		(width >= 28 ? "Tasks  " : "") +
+		(width >= 28 ? (queue ? "Queue  " : "Tasks  ") : "") +
 		count +
 		(width >= 18 ? " done" : "") +
-		more;
+		more +
+		(queue?.missing ? `  ${queue.missing} unresolved` : "");
 	const size = width >= 48 && !compact ? 12 : 0;
 	const fill = Math.round((size * done) / total);
 	const bar = size
@@ -107,9 +114,12 @@ function lines(
 		const prefix = checked
 			? ink("done", "[x] ")
 			: ink(pinned ? "pin" : "now", "[ ] ");
-		const label = title(row);
-		const taskTitle = ink(checked ? "edge" : "body", label.slice(0, width * 4));
-		let text = prefix + taskTitle;
+		const label = taskTitle(row);
+		const styledTitle = ink(
+			checked ? "edge" : "body",
+			label.slice(0, width * 4),
+		);
+		let text = prefix + styledTitle;
 		if (pinned && activity && !compact) {
 			const room = width - visibleWidth(text) - 3;
 			if (room >= 12)
@@ -130,6 +140,7 @@ export function showTracker(
 	pin?: Row,
 	activity = "",
 	recent?: Row,
+	queue?: Queue,
 ) {
 	if (!ctx.hasUI) return;
 	if (!doc || (ctx.mode !== "tui" && !pin)) {
@@ -137,6 +148,10 @@ export function showTracker(
 		return;
 	}
 	const state = summary(doc, pin, recent);
+	if (queue) {
+		state.total = queue.open.length + queue.done + queue.missing;
+		state.done = queue.done;
+	}
 	if (!state.total) ctx.ui.setWidget(id, undefined);
 	else if (ctx.mode === "tui")
 		ctx.ui.setWidget(id, (tui, theme) => ({
@@ -149,6 +164,7 @@ export function showTracker(
 					mapInk(theme),
 					pin,
 					activity,
+					queue,
 				);
 			},
 		}));

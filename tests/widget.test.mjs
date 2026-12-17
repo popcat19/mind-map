@@ -1,9 +1,16 @@
 // Purpose: Verify live tracker updates, fixed height and session isolation in Pi.
 import assert from "node:assert/strict";
-import { mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdtempSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { stripVTControlCharacters } from "node:util";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import register from "../extensions/index.ts";
 
@@ -12,6 +19,7 @@ function tracker(t, content, prefs = {}) {
 	const file = join(cwd, "todo.md");
 	if (content) writeFileSync(file, content);
 	const hooks = {};
+	const branch = [];
 	let command,
 		tool,
 		widget,
@@ -20,6 +28,7 @@ function tracker(t, content, prefs = {}) {
 	const terminal = { rows: 24 };
 	const ctx = {
 		mode: "tui",
+		sessionManager: { getBranch: () => branch },
 		cwd,
 		hasUI: true,
 		ui: {
@@ -37,6 +46,9 @@ function tracker(t, content, prefs = {}) {
 		},
 	};
 	register({
+		appendEntry: (customType, data) =>
+			branch.push({ type: "custom", customType, data }),
+		getActiveTools: () => ["mind_map"],
 		on: (name, fn) => {
 			hooks[name] = fn;
 		},
@@ -58,6 +70,8 @@ function tracker(t, content, prefs = {}) {
 	return {
 		cwd,
 		file,
+		branch,
+		context: () => event("context", { messages: [] }).messages[0].content,
 		event,
 		tick: () => t.mock.timers.tick(1000),
 		changes: () => changes,
@@ -78,6 +92,116 @@ function tracker(t, content, prefs = {}) {
 			).details,
 	};
 }
+test("queue is ordered and scoped to its branch and tracker, not the Markdown or pin", async (t) => {
+	const source =
+		"- [ ] First #now\n- [ ] Operator\n- [ ] Third #idea\n- [ ] Fourth #next";
+	const s = tracker(t, source);
+	const { revision } = await s.run("list");
+	const set = await s.run("queue", { revision, lines: [4, 3] });
+	assert.deepEqual(set.queue, [4, 3]);
+	const view = () => s.draw().slice(1);
+	assert.deepEqual(view(), ["[ ] Fourth", "[ ] Third"]);
+	assert.equal(readFileSync(s.file, "utf8"), source);
+	await s.cmd("tasks");
+	assert.deepEqual(view(), ["[ ] Fourth", "[ ] Third"]);
+	const summary = JSON.parse(s.context().split("\n").at(-1));
+	assert.deepEqual(summary.operatorPin, { line: 2, title: "Operator" });
+	assert.deepEqual(summary.queue.lines, [4, 3]);
+	assert.deepEqual(
+		summary.tasks.slice(0, 3).map((t) => t.line),
+		[2, 4, 3],
+	);
+	assert.match(s.context(), /operator pin first/);
+	assert.deepEqual(
+		summary.tasks.map((t) => t.line),
+		[2, 4, 3, 1],
+	);
+	await s.cmd("off");
+	await s.cmd("on");
+	assert.deepEqual(view(), ["[ ] Fourth", "[ ] Third"]);
+	s.event("session_shutdown");
+	s.event("session_start");
+	assert.deepEqual(view(), ["[ ] Fourth", "[ ] Third"]);
+	const original = s.branch.pop();
+	s.event("session_tree");
+	assert.deepEqual(view(), ["[ ] First"]);
+	s.branch.push(original);
+	s.event("session_tree");
+	assert.deepEqual(view(), ["[ ] Fourth", "[ ] Third"]);
+	writeFileSync(join(s.cwd, "other.md"), source);
+	await s.run("configure", { scope: "session", path: "other.md" });
+	assert.deepEqual(view(), ["[ ] First"]);
+	await s.run("configure", { scope: "session" });
+	assert.deepEqual(view(), ["[ ] Fourth", "[ ] Third"]);
+	await s.run("queue", { revision, lines: [] });
+	s.event("session_tree");
+	assert.deepEqual(view(), ["[ ] First"]);
+});
+test("queue advances on completion and stays finished instead of importing the backlog", async (t) => {
+	const s = tracker(t, "- [ ] Backlog #now\n- [ ] A\n- [ ] B #next");
+	const run = async (action, params) =>
+		s.run(action, { revision: (await s.run("list")).revision, ...params });
+	await run("queue", { lines: [3, 2] });
+	await run("progress", { line: 1, text: "Still pending" });
+	assert.deepEqual((await s.run("list")).queue, [4, 3]);
+	await run("complete", { line: 4 });
+	assert.deepEqual(s.draw().slice(1), ["[x] B", "[ ] A"]);
+	await run("complete", { line: 3 });
+	assert.match(s.draw()[0], /Queue +2\/2 done/);
+	assert.deepEqual(s.draw().slice(1), ["[x] A"]);
+	s.event("session_shutdown");
+	s.event("session_start");
+	assert.equal(s.draw().length, 1);
+	assert.match(s.draw()[0], /Queue +2\/2 done/);
+	await run("reopen", { line: 4 });
+	assert.deepEqual(s.draw().slice(1), ["[ ] B"]);
+	await run("queue", { lines: [1] });
+	assert.deepEqual(s.draw().slice(1), ["[ ] Backlog"]);
+});
+test("queue rejects invalid lines atomically and never redirects missing work", async (t) => {
+	const s = tracker(t, "## Main\n- [ ] A\n- [ ] B\n- [x] Done\n- [ ] A");
+	const { revision } = await s.run("list");
+	await s.run("queue", { revision, lines: [3] });
+	for (const lines of [undefined, [1], [4], [3, 3], [2], [3, 6]])
+		await assert.rejects(
+			s.run("queue", { revision, lines }),
+			/open task|Ambiguous/,
+		);
+	await assert.rejects(
+		s.run("queue", { revision: "stale", lines: [] }),
+		/stale/,
+	);
+	assert.equal(s.branch.length, 1);
+	writeFileSync(s.file, "## Main\n- [ ] A\n- [ ] Replacement");
+	assert.equal((await s.run("list")).queueMissing, 1);
+	assert.match(s.draw()[0], /1 unresolved/);
+	assert.equal(s.draw().length, 1);
+});
+test("queue gives open tasks all nine slots before history and truncates wide titles", async (t) => {
+	const s = tracker(
+		t,
+		Array.from(
+			{ length: 12 },
+			(_, i) => `- [ ] Job ${i + 1}${" 界".repeat(100)}`,
+		).join("\n"),
+	);
+	const { revision } = await s.run("list");
+	const lines = Array.from({ length: 12 }, (_, i) => 12 - i);
+	await s.run("queue", { revision, lines });
+	await s.run("complete", { line: 12, revision });
+	const frame = s.draw(60, 50);
+	assert.equal(frame.length, 10);
+	assert.match(frame[0], /1\/12 done +\+2/);
+	assert.match(stripVTControlCharacters(frame[1]), /^\[ \] Job 11 .*…$/);
+	assert.match(frame[9], /^\[ \] Job 3 /);
+	for (const height of [9, 11, 12, 17, 18, 20, 24, 40])
+		for (const width of [1, 8, 20, 40, 61, 200]) {
+			const rows = s.draw(width, height);
+			assert(rows.length <= 10);
+			assert(rows.length <= (height < 12 ? 1 : height < 18 ? 2 : height - 14));
+			assert(rows.every((l) => visibleWidth(l) <= width));
+		}
+});
 test("large trackers never wrap or occupy more than the height budget", (t) => {
 	const s = tracker(
 		t,
