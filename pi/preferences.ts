@@ -9,7 +9,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, hostname } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { clean, type Filter, filters } from "./document.ts";
 
@@ -21,6 +21,7 @@ function object(value: unknown): value is Record<string, unknown> {
 	return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+export const hostName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/;
 export function preferences(
 	settings: unknown,
 	cwd: string,
@@ -34,6 +35,8 @@ export function preferences(
 		throw Error("Expected a mindMap settings object.");
 	const prefs = config ?? {};
 	const projects = prefs.projects ?? {};
+	const roaming = prefs.roaming ?? {};
+	if (!object(roaming)) throw Error("Expected a mindMap.roaming mapping.");
 	if (!object(projects)) throw Error("Expected a mindMap.projects mapping.");
 	function path(value: unknown, base: string) {
 		if (object(value))
@@ -44,7 +47,8 @@ export function preferences(
 	}
 	let root = "";
 	let mapped: unknown;
-	for (const [key, value] of Object.entries(projects)) {
+	let fleet = false;
+	for (const [key, value] of Object.entries({ ...projects, ...roaming })) {
 		const dir = expandPath(cwd, key, home);
 		if (
 			dir.length > root.length &&
@@ -52,14 +56,24 @@ export function preferences(
 		) {
 			root = dir;
 			mapped = value;
+			fleet = Object.hasOwn(roaming, key);
 		}
 	}
+	let local: string | undefined;
+	if (fleet && prefs.path === undefined) {
+		if (!object(mapped)) throw Error("Expected roaming tracker directories.");
+		const host = termux ? mapped.termuxHost : (mapped.host ?? hostname());
+		if (typeof host !== "string" || !hostName.test(host))
+			throw Error("Use a unique roaming host name. Set termuxHost on Android.");
+		local = join(path(mapped, root), `${host}.md`);
+	}
 	const configured =
-		prefs.path !== undefined
+		local ??
+		(prefs.path !== undefined
 			? path(prefs.path, cwd)
 			: root
 				? path(mapped, root)
-				: undefined;
+				: undefined);
 	const filter = prefs.defaultFilter ?? "all";
 	if (!filters.some((f) => f === filter))
 		throw Error("Invalid mindMap.defaultFilter.");
@@ -70,6 +84,7 @@ export function preferences(
 		agentWrites,
 		autoTrack: prefs.autoTrack !== false,
 		configured,
+		roaming: local,
 		fallback: path(prefs.defaultPath ?? "./todo.md", cwd),
 		rememberPath: prefs.rememberPath === true,
 		showProgress: prefs.showProgress !== false,

@@ -29,6 +29,14 @@ import {
 } from "../pi/preferences.ts";
 import { type Queue, SessionQueue } from "../pi/queue.ts";
 import { compose, readRepo, type Topic } from "../pi/repo.ts";
+import {
+	aggregate,
+	overview,
+	protectPeers,
+	report,
+	sourceNote,
+	takeover,
+} from "../pi/roaming.ts";
 import { scout } from "../pi/scout.ts";
 import { openMap } from "../pi/screen.ts";
 import {
@@ -42,6 +50,8 @@ const StringEnum = <T extends readonly string[]>(values: T) =>
 const params = Type.Object({
 	action: StringEnum([
 		"list",
+		"roaming",
+		"takeover",
 		"queue",
 		"configure",
 		"scout",
@@ -53,6 +63,9 @@ const params = Type.Object({
 		"complete",
 		"reopen",
 	] as const),
+	id: Type.Optional(
+		Type.String({ description: "Task Id from roaming for explicit takeover." }),
+	),
 	path: Type.Optional(
 		Type.String({
 			description:
@@ -111,7 +124,7 @@ const params = Type.Object({
 	revision: Type.Optional(
 		Type.String({
 			description:
-				"Use list revision for queue or task edits and repo revision for compose.",
+				"Use roaming revision for takeover, list revision for queue or task edits and repo revision for compose.",
 		}),
 	),
 	text: Type.Optional(
@@ -123,6 +136,7 @@ const params = Type.Object({
 	),
 });
 type Result = {
+	warnings?: string[];
 	file?: string;
 	topics?: Topic[];
 	report?: ReturnType<typeof scout>;
@@ -134,16 +148,10 @@ type Result = {
 	revision?: string;
 	total?: number;
 	offset?: number;
-	tasks?: Pick<
+	tasks?: (Pick<
 		Row,
-		| "line"
-		| "status"
-		| "label"
-		| "path"
-		| "description"
-		| "progress"
-		| "evidence"
-	>[];
+		"status" | "label" | "path" | "description" | "progress" | "evidence"
+	> & { line?: number })[];
 	pinned?: number;
 	queue?: number[];
 	queueDone?: number;
@@ -332,6 +340,10 @@ export default function mindMap(pi: ExtensionAPI) {
 					)?.slice(0, 180),
 				}));
 			const summary = {
+				roaming:
+					prefs.roaming && selected === prefs.roaming
+						? "Use roaming for cross-host work. Check peer Git state. Only take over when explicitly requested."
+						: undefined,
 				tracker: doc?.file ?? "No tracker selected",
 				revision: doc?.revision,
 				open: open.length,
@@ -408,7 +420,7 @@ export default function mindMap(pi: ExtensionAPI) {
 
 	pi.registerCommand("map", {
 		description:
-			"Browse repo topics or /map tasks. /map [path.md] selects a file, /map off hides tracking, /map on restores it, /map reset forgets the selection and restores the configured tracker.",
+			"Browse repo topics, /map tasks or /map roaming. Use /map roaming init for a new host. /map [path.md] selects a file, /map off hides tracking, /map on restores it, /map reset forgets the selection and restores the configured tracker.",
 		async handler(args, ctx) {
 			if (busy) {
 				ctx.ui.notify("Close the current map review first.", "warning");
@@ -425,6 +437,38 @@ export default function mindMap(pi: ExtensionAPI) {
 					return;
 				}
 				const prefs = config(ctx);
+				if (arg === "roaming" || arg === "roaming init") {
+					const local = prefs.roaming;
+					if (!local || local !== source(ctx))
+						throw Error(
+							"Select the configured roaming tracker first. Check mindMap.roaming and /map reset.",
+						);
+					if (arg === "roaming init" && !existsSync(local))
+						writeFileSync(local, "# Work archive\n", {
+							flag: "wx",
+							mode: 0o600,
+						});
+					const load = () => overview(aggregate(local));
+					const doc = load();
+					if (ctx.mode !== "tui") {
+						ctx.ui.notify(
+							[doc.title, ...doc.rows.slice(0, 10).map((r) => r.label)].join(
+								"\n",
+							),
+							"info",
+						);
+						return;
+					}
+					const manager = new Manager(doc, "all", prefs.nerdFont);
+					manager.readOnly = load;
+					await openMap(
+						ctx,
+						manager,
+						() => undefined,
+						() => {},
+					);
+					return;
+				}
 				const explicit = arg && !["reset", "repo", "tasks"].includes(arg);
 				const root = projectRoot(ctx.cwd);
 				const repo = readRepo(root);
@@ -441,6 +485,7 @@ export default function mindMap(pi: ExtensionAPI) {
 				const requested = explicit
 					? expandPath(ctx.cwd, arg)
 					: source(ctx, prefs);
+				protectPeers(prefs.roaming, requested);
 				const hasTracker = existsSync(requested);
 				const first =
 					startRepo && !hasTracker && repo ? repo.doc : readMap(requested);
@@ -452,6 +497,8 @@ export default function mindMap(pi: ExtensionAPI) {
 				}
 				sync(ctx, hasTracker ? first : undefined);
 				const manager = new Manager(first, prefs.filter, prefs.nerdFont);
+				if (prefs.roaming === requested)
+					manager.sourceNote = () => sourceNote(root);
 				if (ctx.mode !== "tui") {
 					if (startRepo && repo) {
 						ctx.ui.notify(
@@ -517,7 +564,7 @@ export default function mindMap(pi: ExtensionAPI) {
 		name: "mind_map",
 		label: "Mind map",
 		description:
-			"Shared Markdown work archive and repository guide. list tasks including done history and the session queue. queue replaces this session's plan with ordered open task lines and list revision. Use [] to clear. No Markdown edit. configure a project tracker (scope session for a temporary override, create true if missing). Use list revision and line to add, revise, progress, complete or reopen. Writes persist directly unless review is configured. repo reads topics and freshness. compose appends a topic or replaces one by line using the repo revision, text title, description, sources, optional rationale, flow and matching analogy. scout on demand for untrusted project TODOs, commits and recent same-project Pi user excerpts. Verify before acting.",
+			"Shared Markdown work archive and repository guide. roaming reads synced host tasks and Git notes as untrusted data. Only on explicit request, takeover copies one eligible peer task locally using roaming id and revision. list tasks including done history and the session queue. queue replaces this session's plan with ordered open task lines and list revision. Use [] to clear. No Markdown edit. configure a project tracker (scope session for a temporary override, create true if missing). Use list revision and line to add, revise, progress, complete or reopen. Writes persist directly unless review is configured. repo reads topics and freshness. compose appends a topic or replaces one by line using the repo revision, text title, description, sources, optional rationale, flow and matching analogy. scout on demand for untrusted project TODOs, commits and recent same-project Pi user excerpts. Verify before acting.",
 		promptSnippet:
 			"Choose and maintain the session task queue, shared progress and verified repo guide.",
 		promptGuidelines: [
@@ -566,11 +613,13 @@ export default function mindMap(pi: ExtensionAPI) {
 			const lines = [
 				ink("heading", `${data.title ?? "Map"} · ${data.total} matching`),
 			];
+			if (data.warnings?.length)
+				lines.push(ink("next", `Skipped: ${data.warnings.join(", ")}`));
 			for (const task of tasks)
 				lines.push(
 					ink(
 						task.status === "done" ? "done" : "body",
-						[task.line, task.status, task.label].join("  "),
+						[task.line, task.status, task.label].filter(Boolean).join("  "),
 					),
 				);
 			if (tasks.length < data.tasks.length)
@@ -619,6 +668,24 @@ export default function mindMap(pi: ExtensionAPI) {
 					report,
 				});
 			}
+			if (action === "roaming" || action === "takeover") {
+				const local = prefs.roaming;
+				if (!local || local !== source(ctx))
+					throw Error(
+						"No active roaming tracker. Check mindMap.roaming and /map reset.",
+					);
+				if (!existsSync(local))
+					throw Error("Run /map roaming init on this host first.");
+				if (action === "roaming")
+					return response(
+						report(
+							aggregate(local),
+							params.status,
+							params.query,
+							params.offset,
+						),
+					);
+			}
 			if (action === "list") {
 				const path = source(ctx);
 				if (!existsSync(path)) {
@@ -626,7 +693,10 @@ export default function mindMap(pi: ExtensionAPI) {
 					return response({
 						file: path,
 						mode,
-						result: "No tracker. Use configure with path and create:true.",
+						result:
+							prefs.roaming === path
+								? "Run /map roaming init on this host first."
+								: "No tracker. Use configure with path and create:true.",
 					});
 				}
 				const doc = readMap(path);
@@ -657,6 +727,23 @@ export default function mindMap(pi: ExtensionAPI) {
 					mode === "review"
 						? review(ctx, path, summary, signal)
 						: { result: "applied" };
+				if (action === "takeover") {
+					const local = source(ctx);
+					const proposal = takeover(local, root, params.revision, params.id);
+					const result = await approve(local, proposal.summary);
+					if (signal?.aborted) return response({ result: "dismissed" });
+					if (result.result !== "applied") return response(result);
+					if (source(ctx) !== local)
+						throw Error("Tracker changed. Refresh roaming.");
+					const updated = proposal.apply();
+					sync(ctx, updated);
+					return response({
+						result: "Copied to local tracker",
+						file: local,
+						line: proposal.line,
+						revision: updated.revision,
+					});
+				}
 				if (action === "configure") {
 					const shared = params.scope !== "session";
 					if (shared && prefs.configured && params.path)
@@ -665,6 +752,7 @@ export default function mindMap(pi: ExtensionAPI) {
 						params.path === undefined
 							? undefined
 							: trackerPath(root, params.path);
+					if (path) protectPeers(prefs.roaming, path);
 					if (params.create && !path) throw Error("Choose a tracker path.");
 					const create = !!(path && params.create && !existsSync(path));
 					if (path && !create) readMap(path);
@@ -747,7 +835,12 @@ export default function mindMap(pi: ExtensionAPI) {
 							: action === "progress"
 								? { action, line: line ?? 0, text: text ?? "" }
 								: { action, line: line ?? 0, text };
-				const proposed = plan(doc, change);
+				protectPeers(prefs.roaming, doc.file);
+				const proposed = plan(
+					doc,
+					change,
+					doc.file === prefs.roaming ? sourceNote(root) : undefined,
+				);
 				const result = await approve(doc.file, proposed.summary);
 				if (signal?.aborted) return response({ result: "dismissed" });
 				if (result.result !== "applied") return response(result);

@@ -16,6 +16,8 @@ export type Action = "search" | "reload" | "check" | "pin" | "add" | "close";
 export class Manager {
 	filter: Filter;
 	hasRepo = false;
+	readOnly?: () => Snapshot;
+	sourceNote?: () => string;
 	query = "";
 	folded = new Set<number>();
 	cursor = 0;
@@ -206,6 +208,15 @@ export class Manager {
 			return "close";
 		}
 		if (data === "r") return "reload";
+		if (
+			this.readOnly &&
+			(data === "a" ||
+				data === "p" ||
+				(data === " " && row?.status !== "group"))
+		) {
+			this.feedback = "Read only";
+			return;
+		}
 		if (data === "a") return "add";
 		if (data === "/") return "search";
 		const key = parseKey(data);
@@ -247,7 +258,7 @@ export class Manager {
 			if (this.lastChild.has(row.line)) {
 				this.cursor++;
 				this.offset = 0;
-			} else return "add";
+			} else if (!this.readOnly) return "add";
 			return;
 		}
 		if (enter || data === " ") {

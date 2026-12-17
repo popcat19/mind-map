@@ -15,7 +15,7 @@ function fit(s: string, width: number) {
 	const text = truncateToWidth(s, width);
 	return text + " ".repeat(Math.max(0, width - visibleWidth(text)));
 }
-function helpLines(ink: Ink, file: string) {
+function helpLines(ink: Ink, file: string, readOnly: boolean) {
 	const hint = (keys: string[], label: string) =>
 		`${keys.map((k) => cap(ink, k)).join(" ")}${label}`;
 	return [
@@ -23,13 +23,17 @@ function helpLines(ink: Ink, file: string) {
 		hint(["↑", "↓", "k", "j"], "Move between rows"),
 		hint(["Enter"], "Expand, descend or toggle task details"),
 		hint(["Esc"], "Back, clear search, go to parent or quit"),
-		hint(["Space"], "Fold group or review checkbox"),
+		hint(["Space"], readOnly ? "Fold group" : "Fold group or review checkbox"),
 		ink("heading", "Task details"),
 		hint(["o"], "Switch reading view and outline"),
 		hint(["d"], "Show or hide the inspector"),
 		hint(["PgUp", "PgDn"], "Scroll the inspector"),
-		hint(["p"], "Pin or unpin and return to chat"),
-		hint(["a"], "Add below selection"),
+		...(readOnly
+			? []
+			: [
+					hint(["p"], "Pin or unpin and return to chat"),
+					hint(["a"], "Add below selection"),
+				]),
 		ink("heading", "Filters"),
 		hint(["→", "Tab", "f"], "Next filter"),
 		hint(["←", "Shift+Tab", "F"], "Previous filter"),
@@ -91,7 +95,8 @@ function contextBar(
 		task = row && row.status !== "group";
 	const split = barRows(width, height) === 2;
 	const edit: Hint[] = [];
-	if (task)
+	if (m.readOnly) edit.push(["Enter", m.enterLabel || "Details"]);
+	else if (task)
 		edit.push(
 			["Space", "Review", { primary: true }],
 			[
@@ -104,7 +109,7 @@ function contextBar(
 		edit.push(["Enter", m.enterLabel, { primary: true }]);
 		if (m.enterLabel === "Open") edit.push(["Space", "Fold"]);
 	}
-	if (m.enterLabel !== "Add task") edit.push(["a", "Add"]);
+	if (!m.readOnly && m.enterLabel !== "Add task") edit.push(["a", "Add"]);
 	const view: Hint[] = [
 		["o", m.outline ? "Read" : "Outline"],
 		["d", m.showPreview ? "Hide details" : "Details"],
@@ -301,6 +306,16 @@ function inspector(m: Manager, ink: Ink, width: number, pinned?: number) {
 	const row = m.selected;
 	if (!row) return [];
 	const lines: string[] = [];
+	if (m.readOnly) {
+		lines.push(ink("heading", row.label));
+		if (row.progress) lines.push(ink("detail", `Progress: ${row.progress}`));
+		if (row.source) lines.push(ink("detail", row.source));
+		if (row.description) lines.push(ink("body", row.description));
+		if (row.evidence) lines.push(ink("done", `Evidence: ${row.evidence}`));
+		if (row.path.length) lines.push(ink("detail", row.path.join(" › ")));
+		if (row.id) lines.push(ink("detail", `Id: ${row.id}`));
+		return lines.flatMap((s) => wrapTextWithAnsi(s, width));
+	}
 	if (row.path.length) lines.push(ink("detail", row.path.join(" › ")));
 	if (row.status === "group") {
 		const group = m.matching.filter((t) => t.parents.includes(row.line));
@@ -329,6 +344,7 @@ function inspector(m: Manager, ink: Ink, width: number, pinned?: number) {
 			ink("body", `Status: ${title(row.status)} · Line ${row.line}`) +
 				(row.line === pinned ? ink("pin", "  ◆ Pinned") : ""),
 		);
+		if (row.source) lines.push("", ink("detail", row.source));
 		if (row.description) lines.push("", ink("body", row.description));
 		if (row.progress)
 			lines.push("", ink("detail", `Progress: ${row.progress}`));
@@ -422,7 +438,9 @@ export function renderMap(
 	m.detailStart = split ? left + 1 : Infinity;
 	m.previewTop = below ? lines.length + h : Infinity;
 	const body = m.help
-		? helpLines(ink, m.doc.file).flatMap((s) => wrapTextWithAnsi(s, width))
+		? helpLines(ink, m.doc.file, !!m.readOnly).flatMap((s) =>
+				wrapTextWithAnsi(s, width),
+			)
 		: split || below
 			? inspector(m, ink, right, pinned)
 			: [];

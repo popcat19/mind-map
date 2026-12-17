@@ -5,6 +5,7 @@
 - `manager.ts` keeps selection in the checklist across folding, filtering and preview changes.
 - `view.ts` lays out the reading view, folded outline, static inspector and bind bar.
 - `palette.ts` maps stripes, heading bands, selection and focus to Stylix or Pi theme colors.
+- `roaming.ts` compares synced host tasks, records Git state and prepares local takeovers.
 - `queue.ts` saves ordered task selections on each Pi session branch and resolves them against the current tracker.
 - `widget.ts` fits the queue or automatic checklist above the editor and tracks observed completions.
 - `preferences.ts` resolves trusted settings and local path memory.

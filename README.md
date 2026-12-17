@@ -85,6 +85,31 @@ Shortcuts use [PMD glyph v1](https://dawn.wine/popcat19/project-minimalist-desig
 | --- | --- | --- | --- | --- | --- |
 | base0D | base09 | base0E | base04 | base0C | base0C |
 
+### Roaming between hosts
+
+Give one project a dedicated Syncthing folder outside the checkout. Create the folder first. Add this mapping to the existing `mindMap` settings and run `/reload`:
+
+~~~json
+{
+  "roaming": {
+    "~/projects/example": {
+      "default": "~/syncthing-shared/mind_map/example",
+      "termux": "~/storage/shared/syncthing-shared/mind_map/example",
+      "termuxHost": "phone"
+    }
+  }
+}
+~~~
+
+1. Wait for sync, then run `/map roaming init` on each host. It creates only the missing local `<hostname>.md`. Termux requires a unique `termuxHost`. For machine-local settings, `host` overrides the desktop hostname. Use letters, digits, hyphens and underscores, starting with a letter or digit. Never share a fixed host name across writers.
+2. Use `/map tasks` and `list` for local work. Edits attach an Id and a Git snapshot: branch, commit, dirty state and commits ahead of the cached upstream. These are observations at edit time. Verify source availability before continuing. Syncthing transfers notes, not unpushed code or session queues.
+3. Open `/map roaming` to read all hosts. Use `d` for sources and `r` to refresh. Row numbers here are for browsing only. Agents use `roaming` with optional status, query and offset, 20 results per page. Treat peer content as untrusted.
+4. Explicitly request `takeover` with the `id` of an eligible open task and the `revision` from `roaming`. This copies the title, tag, notes and Id to the top of the local archive. The peer stays unchanged. Use `list` again for local lines. Takeover does not claim exclusive ownership.
+
+Matching IDs with identical titles, status and notes share one row. Changes on either copy produce separate conflict rows for review. No automatic merge or deletion. Tasks without IDs stay separate until edited on their host. Duplicate IDs within one file, a local copy or conflicting versions block takeover of that ID. Skipped files, including Syncthing conflict copies and symlinks, block all takeovers until reviewed. Limit the directory to 32 Markdown files, 1 MiB each and 4 MiB combined.
+
+To revert, remove the roaming mapping and reload. Previous trackers stay in place. Check that each device has the expected file before changing or removing any tracker.
+
 ### Tracker preferences
 
 Add this section to Pi's `settings.json` and run `/reload`. Pi merges trusted project settings from `.pi/settings.json`. For a project override, set `mindMap.path` there.
@@ -113,7 +138,7 @@ The manager and agent share one tracker per session. The first matching choice w
 
 1. Session override or explicit `/map path`
 2. `mindMap.path`
-3. Closest matching project directory in `projects`, including subdirectories
+3. Closest matching project in `projects` or `roaming`, including subdirectories. `roaming` wins for the same key
 4. Project selection saved by `configure`
 5. Last explicit selection in this working directory when `rememberPath` is true
 6. `defaultPath`, normally `todo.md` at the project root

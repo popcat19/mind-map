@@ -61,7 +61,7 @@ export class MapScreen {
 		this.input?.invalidate();
 	}
 	private reload(target?: number) {
-		const doc = readMap(this.manager.doc.file);
+		const doc = this.manager.readOnly?.() ?? readMap(this.manager.doc.file);
 		this.sync(doc);
 		this.manager.reload(doc, target);
 	}
@@ -82,11 +82,15 @@ export class MapScreen {
 			if (search) {
 				m.setQuery(value);
 			} else if (value.trim())
-				this.proposed = plan(m.doc, {
-					action: "add",
-					line: m.selected?.line,
-					text: value,
-				});
+				this.proposed = plan(
+					m.doc,
+					{
+						action: "add",
+						line: m.selected?.line,
+						text: value,
+					},
+					m.sourceNote?.(),
+				);
 		};
 		this.input = input;
 	}
@@ -200,10 +204,14 @@ export class MapScreen {
 			if (action === "search" || action === "add")
 				this.prompt(action === "search");
 			if (action === "check" && m.selected)
-				this.proposed = plan(m.doc, {
-					action: m.selected.status === "done" ? "reopen" : "complete",
-					line: m.selected.line,
-				});
+				this.proposed = plan(
+					m.doc,
+					{
+						action: m.selected.status === "done" ? "reopen" : "complete",
+						line: m.selected.line,
+					},
+					m.sourceNote?.(),
+				);
 		} catch (e) {
 			this.approve = false;
 			this.offset = 0;

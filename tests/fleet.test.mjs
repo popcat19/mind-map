@@ -1,5 +1,6 @@
 // Purpose: Verify shared project context, topic drift, agent edits and scout isolation across Pi instances.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import {
 	mkdirSync,
 	mkdtempSync,
@@ -8,13 +9,15 @@ import {
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import register from "../extensions/index.ts";
 import { parse, plan, readMap } from "../pi/document.ts";
+import { preferences } from "../pi/preferences.ts";
 import { readRepo } from "../pi/repo.ts";
+import { sourceNote } from "../pi/roaming.ts";
 
 function project(t) {
 	const root = mkdtempSync(join(tmpdir(), "fleet-"));
@@ -309,4 +312,240 @@ test("notes stay attached across newline styles and anchored inserts", (t) => {
 			assert.equal(text.endsWith("\n"), !!ending);
 			assert.equal(text.split(eol).length, ending ? 7 : 6);
 		}
+});
+
+function roaming(t) {
+	const f = project(t);
+	const dir = join(f.root, "hosts");
+	mkdirSync(dir);
+	const host = (name, mode = "direct") =>
+		f.agent({
+			agentWrites: mode,
+			roaming: { [f.root]: { default: dir, host: name } },
+		});
+	const a = host("desktop"),
+		b = host("thor0");
+	f.put("hosts/desktop.md", "# Work archive\n");
+	f.put("hosts/thor0.md", "# Work archive\r\n");
+	const add = async () =>
+		a.run("add", {
+			revision: (await a.run("list")).revision,
+			text: "Fix focus #now",
+			description: "Test narrow screens",
+		});
+	return { ...f, dir, host, a, b, add };
+}
+test("roaming resolves host at runtime, honours Termux storage and rejects unsafe names", () => {
+	const home = "/home/test",
+		cwd = join(home, "code/app/src");
+	const mapping = {
+		default: "~/shared/app",
+		termux: "~/storage/shared/app",
+		termuxHost: "thor0",
+	};
+	const opts = { mindMap: { roaming: { "~/code/app": mapping } } };
+	assert.equal(
+		preferences(opts, cwd, home, false).configured,
+		join(home, "shared/app", `${hostname()}.md`),
+	);
+	assert.equal(
+		preferences(opts, cwd, home, true).roaming,
+		join(home, "storage/shared/app/thor0.md"),
+	);
+	assert.equal(
+		preferences(opts, join(home, "code/apple"), home, true).configured,
+		undefined,
+	);
+	for (const name of [undefined, "../escape", "host.sync-conflict", ""]) {
+		mapping.termuxHost = name;
+		assert.throws(() => preferences(opts, cwd, home, true), /host name/);
+	}
+});
+test("roaming copies one open task with notes and identity while preserving the peer and local queue", async (t) => {
+	const { a, b, add, get } = roaming(t);
+	const added = await add();
+	const first = (await a.run("list")).tasks[0];
+	assert.match(first.id, /^[a-f0-9-]{36}$/);
+	const edit = await a.run("revise", { ...added, text: "Fix cursor #now" });
+	const note = await a.run("progress", { ...edit, text: "Next: test Termux" });
+	const done = await a.run("complete", { ...note, text: "Desktop passed" });
+	await a.run("reopen", { ...done, text: "Verify touch" });
+	const original = get("hosts/desktop.md");
+	const local = get("hosts/thor0.md");
+	const snapshot = await b.run("roaming");
+	const [peer] = snapshot.tasks;
+	assert.equal(peer.id, first.id);
+	assert.equal(peer.canTake, true);
+	assert.equal(peer.origins[0].host, "desktop");
+	assert.equal(peer.origins[0].source, "Git unknown");
+	assert.equal(snapshot.total, 1);
+	assert.equal(get("hosts/thor0.md"), local);
+	assert.equal((await b.run("list")).total, 0);
+	assert.match(b.context(), /roaming/);
+	assert.doesNotMatch(b.context(), /Verify touch/);
+	const copy = await b.run("takeover", {
+		id: peer.id,
+		revision: snapshot.revision,
+	});
+	const listed = await b.run("list");
+	const [row] = listed.tasks;
+	assert.equal(copy.line, row.line);
+	assert.equal(copy.revision, listed.revision);
+	assert.equal(listed.queue, undefined);
+	assert.equal(row.status, "now");
+	assert.equal(row.id, peer.id);
+	assert.equal(row.label, "Fix cursor");
+	assert.equal(row.description, "Test narrow screens");
+	assert.equal(row.evidence, "Desktop passed");
+	assert.equal(row.progress, "Verify touch");
+	assert.doesNotMatch(get("hosts/thor0.md"), /(?<!\r)\n/);
+	assert.equal(get("hosts/desktop.md"), original);
+	const combined = await b.run("roaming");
+	assert.equal(combined.total, 1);
+	assert.equal(combined.tasks[0].origins.length, 2);
+	await assert.rejects(
+		b.run("takeover", { id: peer.id, revision: combined.revision }),
+		/local copy/,
+	);
+	await b.run("complete", {
+		line: copy.line,
+		revision: copy.revision,
+		text: "Passed on both",
+	});
+	const conflict = await a.run("roaming");
+	assert.equal(conflict.total, 2);
+	assert(conflict.tasks.every((t) => t.conflict && !t.canTake));
+	assert.equal(
+		(await a.run("roaming", { status: "done", query: "both" })).total,
+		1,
+	);
+	assert.equal(get("hosts/desktop.md"), original);
+});
+test("roaming keeps legacy titles separate and refuses skipped files, duplicates and closed work", async (t) => {
+	const { dir, b, put, get, add, a } = roaming(t);
+	const added = await add();
+	const [task] = (await a.run("list")).tasks;
+	const original = get("hosts/desktop.md");
+	put("hosts/legacy.md", "- [ ] Fix focus\n- [ ] Fix focus");
+	assert.equal((await b.run("roaming")).total, 3);
+	put("hosts/desktop.md", original + original);
+	const ambiguous = await b.run("roaming");
+	assert.equal(ambiguous.tasks[0].conflict, true);
+	assert(ambiguous.tasks.every((t) => !t.canTake));
+	put("hosts/desktop.md", original);
+	await a.run("complete", added);
+	assert.equal((await b.run("roaming")).tasks[0].canTake, false);
+	put("hosts/desktop.md", original);
+	put("outside.md", "- [ ] unrelated");
+	symlinkSync(join(dir, "../outside.md"), join(dir, "redirect.md"));
+	put("hosts/other.sync-conflict-2026.md", "- [ ] conflict file");
+	put("hosts/bad.md", Buffer.from([255]));
+	const skipped = await b.run("roaming");
+	assert.equal(skipped.warnings.length, 3);
+	assert.doesNotMatch(JSON.stringify(skipped), /unrelated|conflict file/);
+	await assert.rejects(
+		b.run("takeover", { id: task.id, revision: skipped.revision }),
+		/skipped/,
+	);
+});
+test("takeover checks both host snapshots across review and respects cancellation", async (t) => {
+	const { a, add, host, put, get } = roaming(t);
+	const b = host("thor0", "review");
+	await add();
+	const [task] = (await a.run("list")).tasks;
+	const args = { revision: (await b.run("roaming")).revision, id: task.id };
+	await assert.rejects(b.run("takeover", args), /interactive/);
+	b.ctx.hasUI = true;
+	b.ctx.ui.select = async () => "Dismiss";
+	assert.equal((await b.run("takeover", args)).result, "dismissed");
+	b.ctx.ui.select = async () => {
+		put("hosts/desktop.md", `${get("hosts/desktop.md")}\n`);
+		return "Approve";
+	};
+	await assert.rejects(b.run("takeover", args), /changed/);
+	await assert.rejects(b.run("takeover", args), /Stale/);
+	assert.equal(get("hosts/thor0.md"), "# Work archive\r\n");
+	const latest = await b.run("roaming");
+	put("hosts/thor0.md", "- [ ] New");
+	await assert.rejects(
+		b.run("takeover", { ...args, revision: latest.revision }),
+		/Stale/,
+	);
+});
+test("roaming view reloads read-only, never selects a peer or changes local tracker", async (t) => {
+	const { b, add, put, dir, host, agent } = roaming(t);
+	await add();
+	await assert.rejects(agent().run("roaming"), /No active/);
+	await assert.rejects(
+		b.run("configure", { scope: "session", path: "hosts/desktop.md" }),
+		/read only/,
+	);
+	const messages = [];
+	b.ctx.ui.notify = (m) => messages.push(m);
+	await b.command(join(dir, "desktop.md"));
+	assert.match(messages[0], /read only/);
+	const init = host("new");
+	await init.command("roaming init");
+	assert.equal((await init.run("list")).total, 0);
+	const notices = [];
+	b.ctx.mode = "tui";
+	b.ctx.hasUI = true;
+	b.ctx.ui.setWidget = () => {};
+	b.ctx.ui.notify = (m) => notices.push(m);
+	b.ctx.ui.custom = async (factory) => {
+		const screen = factory(
+			{ terminal: { rows: 24 }, requestRender() {} },
+			{ style: (s) => s },
+			null,
+			() => notices.push("closed"),
+		);
+		const draw = () => screen.render(100).join("\n");
+		assert.match(draw(), /read only/);
+		assert.match(draw(), /Fix focus/);
+		assert.match(screen.render(52).join("\n"), /Details/);
+		screen.handleInput("d");
+		assert.match(screen.render(52).join("\n"), /Git unknown/);
+		for (const k of ["a", "p", " "]) {
+			screen.handleInput(k);
+			assert.match(draw(), /Read only/);
+		}
+		put("hosts/desktop.md", "- [ ] Replaced");
+		screen.handleInput("r");
+		assert.match(draw(), /Replaced/);
+		for (const width of [32, 52, 100, 160])
+			assert(screen.render(width).every((s) => visibleWidth(s) <= width));
+		return "close";
+	};
+	await b.command("roaming");
+	assert.deepEqual(notices, []);
+	assert.equal((await b.run("list")).file, join(dir, "thor0.md"));
+});
+test("Git handover reports dirty work and cached ahead count without contacting a remote", (t) => {
+	const { root } = project(t);
+	const git = (...args) =>
+		execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+	git("init", "-q", "-b", "main");
+	const record = () =>
+		git(
+			"-c",
+			"user.name=Test",
+			"-c",
+			"user.email=test@example.invalid",
+			"-c",
+			"commit.gpgsign=false",
+			"commit",
+			"-q",
+			"--allow-empty",
+			"-m",
+			"test",
+		);
+	record();
+	git("branch", "baseline");
+	git("branch", "--set-upstream-to=baseline");
+	record();
+	const note = sourceNote(root);
+	assert(note.includes(git("rev-parse", "HEAD")));
+	assert.match(note, /clean · 1 ahead/);
+	writeFileSync(join(root, "local.txt"), "uncommitted");
+	assert.match(sourceNote(root), /dirty/);
 });

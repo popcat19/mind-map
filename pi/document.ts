@@ -30,14 +30,18 @@ export type Row = {
 	description?: string;
 	progress?: string;
 	evidence?: string;
+	id?: string;
+	source?: string;
 	status: "group" | "open" | "done" | "now" | "next" | "idea";
 };
 export const clean = (s: string) =>
 	s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ");
-const fields = ["description", "progress", "evidence"] as const;
+const fields = ["description", "progress", "evidence", "id", "source"] as const;
 type Notes = Pick<Row, (typeof fields)[number]>;
 function note(line: string) {
-	const match = line.match(/^ {2}(Description|Progress|Evidence): (.+)$/);
+	const match = line.match(
+		/^ {2}(Description|Progress|Evidence|Id|Source): (.+)$/,
+	);
 	if (match)
 		return {
 			key: match[1].toLowerCase() as keyof Notes,
@@ -145,7 +149,13 @@ export function readMap(file: string) {
 }
 export type Snapshot = ReturnType<typeof readMap>;
 export type Change =
-	| { action: "add"; text: string; line?: number; description?: string }
+	| {
+			action: "add";
+			text: string;
+			line?: number;
+			description?: string;
+			copy?: Row;
+	  }
 	| { action: "revise"; text?: string; line: number; description?: string }
 	| { action: "progress"; text: string; line: number }
 	| { action: "complete" | "reopen"; line: number; text?: string };
@@ -160,7 +170,7 @@ function normalized(value: string) {
 		.toLowerCase()
 		.replace(/[^\p{L}\p{N}]/gu, "");
 }
-export function plan(doc: Snapshot, change: Change) {
+export function plan(doc: Snapshot, change: Change, source?: string) {
 	const row = doc.rows.find((r) => r.line === change.line);
 	const lines = doc.text.split("\n");
 	const eol = doc.text.includes("\r\n") ? "\r\n" : "\n";
@@ -179,6 +189,9 @@ export function plan(doc: Snapshot, change: Change) {
 			: lines.findIndex((l) => /^#\s/.test(l.trim())) + 1;
 		remove = 0;
 		task = `- [ ] ${plain(change.text)}`;
+		if (change.copy) {
+			for (const field of fields) notes[field] = change.copy[field];
+		}
 		outcome = "Added";
 		heading =
 			"Add under " +
@@ -236,6 +249,10 @@ export function plan(doc: Snapshot, change: Change) {
 			throw Error(
 				"Describe scope, acceptance criteria or evidence instead of repeating the title.",
 			);
+	}
+	if (source) {
+		notes.id ??= randomUUID();
+		notes.source = source;
 	}
 	const block = [task];
 	for (const field of fields)
