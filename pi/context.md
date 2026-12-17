@@ -1,9 +1,9 @@
 # Pi tracker
 
 - `document.ts` reads task outlines and applies one reviewed Markdown change at a time.
-- `controls.ts` maps PMD glyph states to bracketed keys and measures clickable spans.
-- `manager.ts` handles navigation, folding and filtering.
-- `view.ts` lays out the tree, inspector, heading bands and responsive context bar.
+- `controls.ts` pairs filter numbers with keys and measures clickable PMD glyphs.
+- `manager.ts` handles navigation, folding, filter jumps and cyclic switching.
+- `view.ts` lays out the numbered filter strip, tree, inspector and context bar.
 - `palette.ts` maps heading bands, selection and focus to Stylix or Pi theme colors.
 - `preferences.ts` resolves trusted settings and local path memory.
-- `screen.ts` shares the context bar with search and add prompts and handles edit review.
+- `screen.ts` keeps shortcuts local to the map, prompts or edit review.

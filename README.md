@@ -25,11 +25,13 @@ Install from GitHub with `pi install git:github.com/popcat19/mind-map`. Run `/re
 
 Use `j/k` or the arrows to move. Enter or Right expands a folded group, enters an open group or opens task actions. In an empty group it starts a new task. Space folds a group or reviews a checkbox. Left folds or returns to the parent. Escape backs out of the current action, clears an active search, moves to the parent or closes the map at the root. Use `q` to return directly to chat from the tree or actions.
 
-Click a group to fold or expand it, or a task to open its actions. The wheel moves through the tree and scrolls long details, help and reviews. Click a shortcut such as `[Enter]`, its padding or its label to run the action. On wider terminals the filter counts also act as buttons. Changes still require approval.
+Click a group to fold or expand it, or a task to open its actions. The wheel moves through the tree and scrolls long details, help and reviews. Click a shortcut such as `[Enter]`, its padding or its label to run the action. Click a filter number, name or count to select it. Changes still require approval.
 
 The layout follows the terminal dimensions. Quiet bands mark top-level groups and inspector sections. Paths stay muted above bold titles. The context bar combines the current mode, feedback and common shortcuts. It wraps to two rows in narrow terminals. Search and add prompts reuse the same space. Press `?` for the full key list. Set `mindMap.nerdFont` to `true` for extra heading icons with a compatible font. UTF-8 box drawing is the default.
 
-In task details, move between actions with Up and Down. Enter runs the highlighted action. Page Up and Page Down scroll long text. Use `/` to search, `f` and `F` to cycle filters in either direction, `r` to reload and `?` for help.
+In task details, move between actions with Up and Down. Enter runs the highlighted action. Page Up and Page Down scroll long text. Use `/` to search, `r` to reload and `?` for help.
+
+Use `Tab` and `Shift+Tab` to cycle filters in either direction. `f` and `F` work too. The strip hides counts first, then shows only cycle shortcuts on narrow terminals. The full list stays in `?` help. Jump directly with `1` All, `2` Open, `3` Now, `4` Next, `5` Idea, `6` Done or `7` Untagged. Search and add prompts accept digits as text. In review, Tab switches between Dismiss and Approve.
 
 **Review edits** with Space on a task or `a` to add below the selection. Agent proposals offer Approve, Dismiss and Request revision. Only Approve writes through this extension. It checks the file again before replacing it. Other editors, separate agent tools and Syncthing can still change the file independently.
 

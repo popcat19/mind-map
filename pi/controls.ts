@@ -1,14 +1,20 @@
 // Purpose: Measure padded shortcuts and their pointer targets in terminal cells.
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { type GlyphState, resolveGlyph } from "../vendor/pmd/glyph.ts";
-import type { Filter } from "./document.ts";
+import { filters } from "./document.ts";
 import type { mapInk } from "./palette.ts";
 
 export type Ink = ReturnType<typeof mapInk>;
-export type Target = { key: string } | { row: number } | { filter: Filter };
+export type Target = { key: string } | { row: number };
+export const filterBindings = filters.map((filter, index) => ({
+	filter,
+	key: String(index + 1),
+}));
 export type Hint = [key: string, label: string, state?: GlyphState];
 const inputs: Record<string, string> = {
 	Enter: "\r",
+	Tab: "\t",
+	"Shift+Tab": "\x1b[Z",
 	Esc: "\x1b",
 	Space: " ",
 	"←": "\x1b[D",

@@ -5,8 +5,8 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { cap, type Hint, type Ink } from "./controls.ts";
-import { clean, filters, matches, type Row } from "./document.ts";
+import { cap, filterBindings, type Hint, type Ink } from "./controls.ts";
+import { clean, matches, type Row } from "./document.ts";
 import type { Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
 
@@ -95,8 +95,11 @@ function helpLines(ink: Ink, file: string) {
 		hint(["PgUp", "PgDn"], "Scroll text"),
 		hint(["p"], "Pin or unpin and return to chat"),
 		hint(["a"], "Add below selection"),
+		ink("heading", "Filters"),
+		hint(["Tab", "f"], "Next filter"),
+		hint(["Shift+Tab", "F"], "Previous filter"),
+		...filterBindings.map(({ filter, key }) => hint([key], title(filter))),
 		ink("heading", "Map"),
-		hint(["f", "F"], "Next or previous filter"),
 		hint(["/"], "Search"),
 		hint(["r"], "Reload file"),
 		hint(["?"], "Show or hide shortcuts"),
@@ -105,6 +108,63 @@ function helpLines(ink: Ink, file: string) {
 		"◆ Pinned  ▸ Folded  ▾ Expanded",
 		`File: ${clean(file)}`,
 	];
+}
+
+function filterStrip(
+	m: Manager,
+	ink: Ink,
+	tasks: Row[],
+	width: number,
+	y: number,
+) {
+	const tabs = filterBindings.map(({ filter, key }) => {
+		const selected = filter === m.filter;
+		const count = tasks.filter((t) => matches(t, filter, m.query)).length;
+		const label = title(filter);
+		const prefix =
+			(selected ? ink("pin", "•") : "") + cap(ink, key, { selected });
+		return { key, selected, prefix, label, count: ` ${count}` };
+	});
+	const used = tabs.reduce(
+		(n, t) => n + visibleWidth(t.prefix + t.label),
+		tabs.length - 1,
+	);
+	const counts =
+		used + tabs.reduce((n, t) => n + visibleWidth(t.count), 0) <= width;
+	let x = 0,
+		strip = "";
+	if (used <= width) {
+		for (const { key, selected, prefix, label, count } of tabs) {
+			if (x) {
+				strip += " ";
+				x++;
+			}
+			const text =
+				prefix +
+				ink(
+					selected ? "heading" : "body",
+					label + (counts ? count : ""),
+					selected,
+				);
+			const size = visibleWidth(text);
+			m.controls.add(x, y, size, { key });
+			strip += text;
+			x += size;
+		}
+	}
+	const start = x ? x + 2 : 0;
+	const cycle = m.controls.hints(
+		ink,
+		[
+			["Tab", "Next filter"],
+			["Shift+Tab", "Previous"],
+		],
+		start,
+		y,
+		width - start,
+		1,
+	);
+	return cycle ? strip + " ".repeat(start - x) + cycle : strip;
 }
 
 export function barRows(width: number, height: number) {
@@ -273,27 +333,12 @@ export function renderMap(
 		lines.push(truncateToWidth(summary, width));
 		if (height >= 7) lines.push(truncateToWidth(overall, width));
 	}
-	if (!m.help && width >= 88 && height >= 16) {
-		const tabs = filters.map((filter) => ({
-			filter,
-			text: ` ${m.filter === filter ? "• " : ""}${title(filter)} ${tasks.filter((t) => matches(t, filter, m.query)).length} `,
-		}));
-		const used = tabs.reduce((n, t) => n + visibleWidth(t.text) + 1, 0) - 1;
-		if (used <= width) {
-			let strip = "";
-			for (const { filter, text } of tabs) {
-				if (strip) strip += " ";
-				controls.add(visibleWidth(strip), lines.length, visibleWidth(text), {
-					filter,
-				});
-				strip += ink(
-					filter === m.filter ? "heading" : "body",
-					text,
-					filter === m.filter,
-				);
-			}
-			lines.push(strip);
-		}
+	if (!m.help && height >= 16 && width >= 24) {
+		lines.push(
+			blocked
+				? ink("detail", "Filter shortcuts paused")
+				: filterStrip(m, ink, tasks, width, lines.length),
+		);
 	}
 	if (m.query && height >= 7)
 		lines.push(truncateToWidth(ink("body", `Search: ${m.query}`), width));

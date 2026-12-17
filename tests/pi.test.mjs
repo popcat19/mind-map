@@ -155,6 +155,131 @@ test("shared sample and heading-free tasks use the same filters", () => {
 		["open", "done"],
 	);
 });
+test("numbered filter shortcuts match their labels, counts and click targets", (t) => {
+	const m = new Manager(setup(t).doc);
+	const frame = m.render(180, 30, plain);
+	const y = frame.findIndex((l) => l.includes("[1] All"));
+	assert(y >= 0);
+	const strip = frame[y];
+	for (const [index, filter] of filters.entries()) {
+		const number = String(index + 1);
+		const label = filter[0].toUpperCase() + filter.slice(1);
+		const text = `[${number}] ${label} ${[2, 1, 1, 0, 0, 1, 0][index]}`;
+		const x = strip.indexOf(text);
+		assert(x >= 0, text);
+		for (let i = -1; i < text.length; i++)
+			assert.deepEqual(m.controls.at(x + i, y), { key: number });
+		m.key(number);
+		assert.equal(m.filter, filter);
+	}
+	for (const [key, input] of [
+		["[Tab] Next filter", "\t"],
+		["[Shift+Tab] Previous", "\x1b[Z"],
+	]) {
+		const x = strip.indexOf(key);
+		assert(x > 0);
+		assert.deepEqual(m.controls.at(x, y), { key: input });
+	}
+});
+test("filter strip keeps labels before counts and separates the active marker", (t) => {
+	const m = new Manager(setup(t).doc);
+	for (const width of [24, 32, 44, 71, 72, 78, 88, 94, 108, 156]) {
+		for (const [i, filter] of filters.entries()) {
+			m.setFilter(filter);
+			const frame = m.render(width, 22, plain);
+			const strip = frame.find(
+				(line) => line.includes("[1] All") || line.includes("[Tab]"),
+			);
+			assert(strip);
+			assert(visibleWidth(strip) <= width);
+			if (width < 72) {
+				assert.match(strip, /\[Tab\] Next filter/);
+				continue;
+			}
+			assert(strip.includes("[7] Untagged"));
+			assert(!/\S•/.test(strip));
+			assert(strip.includes(`• [${i + 1}]`));
+			if (width === 72) assert(!strip.includes("All 2"));
+			if (width >= 94) assert(strip.includes("All 2"));
+		}
+	}
+});
+test("filter navigation wraps, survives empty searches and preserves the active branch", (t) => {
+	const m = new Manager(setup(t).doc);
+	m.key(" ");
+	m.key("1");
+	assert(m.folded.has(2));
+	m.setQuery("First");
+	for (const [key, filter] of [
+		["\x1b[Z", "untagged"],
+		["\t", "all"],
+		["7", "untagged"],
+		["f", "all"],
+		["F", "untagged"],
+		["\x1b[9u", "all"],
+		["\x1b[9;2u", "untagged"],
+		["\x1b[51u", "now"],
+		["8", "now"],
+		["0", "now"],
+	]) {
+		m.key(key);
+		assert.equal(m.filter, filter);
+		assert.equal(m.query, "First");
+	}
+	m.key("j");
+	m.key("j");
+	m.key("\r");
+	assert(m.detail);
+	m.key("\t");
+	assert(!m.detail);
+	assert.equal(m.filter, "next");
+	assert.equal(m.rows.length, 0);
+	m.key("?");
+	m.key("1");
+	m.key("\t");
+	assert.equal(m.filter, "next");
+	assert.match(m.render(108, 44, plain).join("\n"), /\[7\] Untagged/);
+});
+test("prompts own digits and review owns both Tab directions", (t) => {
+	const s = setup(t);
+	const m = new Manager(s.doc);
+	const focus = [];
+	const screen = new MapScreen(
+		m,
+		{
+			style(text, style) {
+				if (style.bg === "bright") focus.push(text);
+				return text;
+			},
+			colors: { mdHeading: "bright" },
+		},
+		() => undefined,
+		() => {},
+		() => {},
+	);
+	const press = (...keys) => {
+		for (const k of keys) screen.handleInput(k);
+	};
+	press("/", "3", "7", "\r");
+	assert.equal(m.query, "37");
+	press("\x1b", "a", "2", "4", "\r");
+	assert.match(screen.render(120, 30).join("\n"), /24/);
+	press("\x1b");
+	press("j", "j", " ");
+	for (const [key, label] of [
+		["7", "[Dismiss]"],
+		["\t", "[Approve]"],
+		["\x1b[Z", "[Dismiss]"],
+	]) {
+		press(key);
+		focus.length = 0;
+		screen.render(120, 30);
+		assert.deepEqual(focus, [label]);
+	}
+	press("\r");
+	assert.equal(s.contents(), content);
+	assert.equal(m.filter, "all");
+});
 test("filter count ignores folding and overall progress ignores search", (t) => {
 	const m = new Manager(setup(t).doc, "now");
 	const frame = (width = 108) => m.render(width, 14, plain).join("\n");

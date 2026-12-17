@@ -116,9 +116,6 @@ export class MapScreen {
 					this.approve = target.key === "approve";
 					this.handleInput("\r");
 				} else this.handleInput(target.key);
-			} else if ("filter" in target) {
-				this.controls.reset(0, 0);
-				m.setFilter(target.filter);
 			} else if (m.rows[target.row]) {
 				m.cursor = target.row;
 				m.detail = false;
@@ -155,7 +152,8 @@ export class MapScreen {
 					} else m.feedback = "Dismissed · No changes";
 				} else if (matchesKey(data, "right")) this.approve = true;
 				else if (matchesKey(data, "left")) this.approve = false;
-				else if (data === "\t") this.approve = !this.approve;
+				else if (matchesKey(data, "tab") || matchesKey(data, "shift+tab"))
+					this.approve = !this.approve;
 				if (!this.proposed) {
 					this.offset = 0;
 					this.approve = false;

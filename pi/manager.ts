@@ -1,7 +1,7 @@
 // Purpose: Browse tasks by branch and inspect them in a fullscreen Pi viewport.
 import type { Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey } from "@earendil-works/pi-tui";
-import { Controls } from "./controls.ts";
+import { matchesKey, parseKey } from "@earendil-works/pi-tui";
+import { Controls, filterBindings } from "./controls.ts";
 import {
 	clean,
 	type Filter,
@@ -31,6 +31,7 @@ export class Manager {
 	readonly nerdFont: boolean;
 	detailStart = Infinity;
 	setFilter(filter: Filter) {
+		if (filter === this.filter) return;
 		this.filter = filter;
 		this.detail = false;
 		this.folded.clear();
@@ -210,15 +211,16 @@ export class Manager {
 		if (data === "r") return "reload";
 		if (data === "a") return "add";
 		if (data === "/") return "search";
-		if (data === "f" || data === "F") {
-			this.setFilter(
-				filters[
-					(filters.indexOf(this.filter) +
-						(data === "f" ? 1 : -1) +
-						filters.length) %
-						filters.length
-				],
-			);
+		const key = parseKey(data);
+		const direct = filterBindings.find((binding) => binding.key === key);
+		if (direct) {
+			this.setFilter(direct.filter);
+			return;
+		}
+		const next = key === "tab" || key === "f";
+		if (next || key === "shift+tab" || key === "F" || key === "shift+f") {
+			const index = filters.indexOf(this.filter) + (next ? 1 : -1);
+			this.setFilter(filters[(index + filters.length) % filters.length]);
 			return;
 		}
 		if (!row) return;
