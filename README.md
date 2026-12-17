@@ -62,7 +62,7 @@ For `compose`, pass `flow` as an array of 2 to 6 short labels. Optional `analogy
 - Composed topics store short source fingerprints in Markdown comments. A changed or missing reference gets a review warning. Unchecked links have no usable fingerprint. A matching fingerprint only verifies file contents. Review the explanation before refreshing it.
 - `configure` selects an existing project Markdown path. Set `create: true` to create a missing file in an existing directory. Project choices persist locally across sessions, including subdirectories. Set `scope: "session"` for a temporary override. Omit the path to clear the chosen scope. Agent selection excludes symlinks, paths outside the project and the repo guide.
 - To plan work, use `list` then `queue` with the returned `revision` and ordered open task `lines`, for example `[14, 6, 8]`. This replaces the selection on the current Pi session branch without editing Markdown. An empty array restores automatic tracking. The agent should consider relevant operator pins and update the queue as priorities change.
-- Saved sessions restore each tracker’s queue on resume, reload or branch navigation. A task follows its heading path and title across line shifts. Missing, renamed or ambiguous items count as unresolved. List again and replace the selection to correct it. A finished queue stays finished until the agent selects more work or clears it.
+- Saved sessions restore each tracker’s queue on resume, reload or branch navigation. New selections follow a valid task Id across renames and moves. Tasks without an Id and older selections use heading path and title. Missing or ambiguous matches count as unresolved. List again and replace the selection to correct it. A finished queue stays finished until the agent selects more work or clears it.
 - `list` searches titles, paths and notes. Use `status: "done"` to review completed work. Supply its revision to `add` and the task line and revision to `revise`, `progress`, `complete` or `reopen`. Refresh after edits because lines can move. Optional descriptions should add scope or acceptance criteria. Use progress for the latest blocker and next step. Completion text records evidence.
 - Pi refreshes a small project snapshot before each model request when the tool is active. This includes task excerpts and topics needing review. The agent decides when a task or topic needs an update. Set `autoTrack: false` to omit the snapshot. Share Markdown through your existing checkout or sync process.
 - `scout` runs on demand. It returns file references, checklist and TODO excerpts, recent commit subjects, and short user request excerpts from other sessions in Pi's session directory with a matching project root. These excerpts enter model context and can contain private text. It skips assistant and tool messages. Coverage is bounded. Check leads against source and tests before editing shared files.
@@ -73,7 +73,7 @@ For `compose`, pass `flow` as an array of 2 to 6 short labels. Optional `analogy
   Progress: Mouse path verified. Next check narrow terminals.
 ~~~
 
-The map uses the alternate screen and restores chat on exit. Folded branches show how many matching tasks they hide. Press `?` for the symbol key. In a review, use the left or right arrow to select Approve, then Enter to confirm. Dismiss is selected by default.
+The map uses the alternate screen and restores chat on exit. Folded branches show how many matching tasks they hide. Press `?` for the symbol key. In a review, use the left or right arrow to select Approve, then Enter to confirm. Dismiss is selected by default. Below 20 columns or eight rows, review resets to Dismiss and blocks approval until the review fits again.
 
 With Pi themes named `pmd-*` or `system`, the tracker reads `$XDG_CONFIG_HOME/stylix/palette.json` (normally `~/.config/stylix/palette.json`) on load. Missing, invalid or opposite-mode palettes fall back to Pi theme colors. Run `/reload` after a palette change.
 
@@ -138,7 +138,7 @@ The manager and agent share one tracker per session. The first matching choice w
 
 1. Session override or explicit `/map path`
 2. `mindMap.path`
-3. Closest matching project in `projects` or `roaming`, including subdirectories. `roaming` wins for the same key
+3. Closest matching project in `projects` or `roaming`, including subdirectories. `roaming` wins when keys expand to the same directory
 4. Project selection saved by `configure`
 5. Last explicit selection in this working directory when `rememberPath` is true
 6. `defaultPath`, normally `todo.md` at the project root

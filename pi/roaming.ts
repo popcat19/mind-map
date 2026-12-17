@@ -12,6 +12,7 @@ import {
 	type Row,
 	readMap,
 	type Snapshot,
+	validId,
 } from "./document.ts";
 import { hostName } from "./preferences.ts";
 
@@ -54,7 +55,6 @@ export function protectPeers(local: string | undefined, path: string) {
 	if (realpathSync(dirname(path)) === realpathSync(dirname(local)))
 		throw Error("Peer trackers are read only. Use /map roaming.");
 }
-const validId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 type Origin = { host: string; line: number; source?: string };
 type Item = {
 	task: Row;

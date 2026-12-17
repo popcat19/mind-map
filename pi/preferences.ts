@@ -51,7 +51,8 @@ export function preferences(
 	for (const [key, value] of Object.entries({ ...projects, ...roaming })) {
 		const dir = expandPath(cwd, key, home);
 		if (
-			dir.length > root.length &&
+			(dir.length > root.length ||
+				(dir === root && !fleet && Object.hasOwn(roaming, key))) &&
 			(cwd === dir || cwd.startsWith(dir + sep))
 		) {
 			root = dir;

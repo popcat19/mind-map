@@ -454,6 +454,39 @@ test("fold badges count filtered tasks and wide inspection keeps the tree", (t) 
 			assert(lines.some((s) => s.includes("First")));
 		}
 });
+test("a hidden review resets approval and only allows cancellation until visible", (t) => {
+	const s = setup(t);
+	const m = new Manager(s.doc);
+	const screen = new MapScreen(
+		m,
+		plain,
+		() => undefined,
+		() => {},
+		() => {},
+	);
+	const key = (...keys) => {
+		for (const k of keys) screen.handleInput(k);
+	};
+	key("j", "j");
+	for (const [w, h] of [
+		[40, 7],
+		[19, 12],
+	]) {
+		key(" ");
+		screen.render(40, 12);
+		key("\x1b[C");
+		assert.match(screen.render(w, h)[0], /Resize to review/);
+		key("\r", "\t", "\x1b[C", "\r");
+		assert.equal(s.contents(), content);
+		assert.match(screen.render(40, 12).join("\n"), /\[Dismiss\]/);
+		key("\r");
+		assert.equal(s.contents(), content);
+		key(" ");
+		screen.render(w, h);
+		key("q");
+		assert.match(screen.render(40, 12).join("\n"), /Checklist/);
+	}
+});
 test("in-map review defaults to dismiss, confirms explicitly and rejects stale edits", (t) => {
 	const s = setup(t);
 	const m = new Manager(s.doc);

@@ -30,6 +30,7 @@ export class MapScreen {
 	private offset = 0;
 	private warning = "";
 	private approve = false;
+	private reviewHidden = false;
 	private manager: Manager;
 	private theme: Theme;
 	private pin: () => number | undefined;
@@ -157,7 +158,8 @@ export class MapScreen {
 				if (matchesKey(data, "escape") || data === "q") {
 					this.proposed = undefined;
 					m.feedback = "Dismissed · No changes";
-				} else if (matchesKey(data, "down") || data === "j") this.offset++;
+				} else if (this.reviewHidden) return;
+				else if (matchesKey(data, "down") || data === "j") this.offset++;
 				else if (matchesKey(data, "up") || data === "k")
 					this.offset = Math.max(0, this.offset - 1);
 				else if (matchesKey(data, "enter")) {
@@ -219,6 +221,8 @@ export class MapScreen {
 		}
 	}
 	render(width: number, height: number) {
+		this.reviewHidden = height < 8 || width < 20;
+		if (this.reviewHidden) this.approve = false;
 		if (width !== this.controls.width || height !== this.controls.height)
 			this.pressed = undefined;
 		if (this.inRepo && this.repo) {
@@ -235,7 +239,7 @@ export class MapScreen {
 			].flatMap((s) => wrapTextWithAnsi(s, inner));
 			this.controls = new Controls();
 			this.controls.reset(width, height);
-			if (height < 8 || width < 20) {
+			if (this.reviewHidden) {
 				const warning = truncateToWidth("Resize to review", width);
 				return [warning, ...Array<string>(Math.max(0, height - 1)).fill("")];
 			}

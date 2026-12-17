@@ -4,7 +4,7 @@ import type {
 	ExtensionAPI,
 	ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import type { Row, Snapshot } from "./document.ts";
+import { type Row, type Snapshot, validId } from "./document.ts";
 
 const entryType = "mind-map-queue";
 export function taskTitle(row: Row) {
@@ -12,8 +12,11 @@ export function taskTitle(row: Row) {
 		? row.label.replace(/\s+#(?:now|next|idea)$/u, "")
 		: row.label;
 }
-export function taskKey(row: Row) {
+function byTitle(row: Row) {
 	return JSON.stringify([...row.path, taskTitle(row)]);
+}
+export function taskKey(row: Row) {
+	return row.id && validId.test(row.id) ? `id:${row.id}` : byTitle(row);
 }
 function fingerprint(value: string) {
 	return createHash("sha256").update(value).digest("hex");
@@ -23,10 +26,16 @@ function key(row: Row) {
 }
 function index(doc: Snapshot) {
 	const tasks = new Map<string, Row | null>();
-	for (const row of doc.rows) {
-		if (row.status === "group") continue;
-		const id = key(row);
+	function add(id: string, row: Row | null) {
 		tasks.set(id, tasks.has(id) ? null : row);
+	}
+	for (const row of doc.rows) {
+		if (row.status !== "group") add(key(row), row);
+	}
+	// Saved queues predating Ids still use title hashes. Never redirect an Id to a namesake.
+	for (const row of doc.rows) {
+		if (row.status === "group" || !row.id || !validId.test(row.id)) continue;
+		add(fingerprint(byTitle(row)), tasks.get(key(row)) ?? null);
 	}
 	return tasks;
 }
@@ -67,7 +76,7 @@ export class SessionQueue {
 			const id = key(row);
 			if (!tasks.get(id))
 				throw Error(
-					`Ambiguous task at line ${line}. Use distinct titles within a heading.`,
+					`Ambiguous task at line ${line}. Use unique Ids or distinct titles within a heading.`,
 				);
 			return id;
 		});

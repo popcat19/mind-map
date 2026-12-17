@@ -92,6 +92,40 @@ function tracker(t, content, prefs = {}) {
 			).details,
 	};
 }
+test("legacy queue hashes still resolve unique titles and reject duplicate IDs", async (t) => {
+	const s = tracker(t, "- [ ] First");
+	const id = "82dde023-993e-4d2f-9d2b-a71b55efe162";
+	await s.run("queue", {
+		revision: (await s.run("list")).revision,
+		lines: [1],
+	});
+	const original = `- [ ] First\n  Id: ${id}`;
+	writeFileSync(s.file, original);
+	s.event("session_tree");
+	assert.deepEqual((await s.run("list")).queue, [1]);
+	writeFileSync(s.file, `${original}\n- [ ] Other\n  Id: ${id}`);
+	const bad = await s.run("list");
+	assert.equal(bad.queueMissing, 1);
+	await assert.rejects(
+		s.run("queue", { revision: bad.revision, lines: [1] }),
+		/Ambiguous/,
+	);
+});
+test("an identified queue never redirects to a different ID with the same title", async (t) => {
+	const s = tracker(
+		t,
+		"- [ ] First\n  Id: 82dde023-993e-4d2f-9d2b-a71b55efe162",
+	);
+	await s.run("queue", {
+		revision: (await s.run("list")).revision,
+		lines: [1],
+	});
+	writeFileSync(
+		s.file,
+		"- [ ] First\n  Id: 82dde023-993e-4d2f-9d2b-a71b55efe163",
+	);
+	assert.equal((await s.run("list")).queueMissing, 1);
+});
 test("queue is ordered and scoped to its branch and tracker, not the Markdown or pin", async (t) => {
 	const source =
 		"- [ ] First #now\n- [ ] Operator\n- [ ] Third #idea\n- [ ] Fourth #next";

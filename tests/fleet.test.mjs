@@ -34,8 +34,11 @@ function project(t) {
 	const get = (path) => readFileSync(join(root, path), "utf8");
 	const agent = (mindMap = {}, cwd = root) => {
 		const hooks = {};
+		const branch = [];
 		let tool, command;
 		register({
+			appendEntry: (customType, data) =>
+				branch.push({ type: "custom", customType, data }),
 			getSettings: () => ({ mindMap }),
 			getActiveTools: () => ["mind_map"],
 			on: (name, handler) => {
@@ -53,6 +56,7 @@ function project(t) {
 			mode: "rpc",
 			hasUI: false,
 			sessionManager: {
+				getBranch: () => branch,
 				getSessionDir: () => join(root, "sessions"),
 				getSessionFile: () => join(root, "sessions", "current.jsonl"),
 			},
@@ -67,7 +71,13 @@ function project(t) {
 				.details;
 		const context = () =>
 			hooks.context({ messages: [] }, ctx)?.messages.at(-1).content;
-		return { run, context, ctx, command: (arg) => command.handler(arg, ctx) };
+		return {
+			run,
+			context,
+			ctx,
+			restore: () => hooks.session_tree({}, ctx),
+			command: (arg) => command.handler(arg, ctx),
+		};
 	};
 	return { root, agent, put, get };
 }
@@ -335,6 +345,25 @@ function roaming(t) {
 		});
 	return { ...f, dir, host, a, b, add };
 }
+test("roaming wins equivalent roots but respects nested mappings and explicit overrides", () => {
+	const home = "/home/test",
+		root = join(home, "projects/app");
+	const mindMap = {
+		projects: { [root]: "todo.md", [join(root, "nested")]: "inner.md" },
+		roaming: { "~/projects/app": { default: "~/shared/app", host: "desk" } },
+	};
+	const read = (cwd) => preferences({ mindMap }, cwd, home, false);
+	assert.equal(read(root).roaming, join(home, "shared/app/desk.md"));
+	assert.equal(read(join(root, "src")).configured, read(root).roaming);
+	assert.equal(
+		read(join(root, "nested")).configured,
+		join(root, "nested/inner.md"),
+	);
+	assert.equal(read(join(root, "nested")).roaming, undefined);
+	mindMap.path = "override.md";
+	assert.equal(read(root).configured, join(root, "override.md"));
+	assert.equal(read(root).roaming, undefined);
+});
 test("roaming resolves host at runtime, honours Termux storage and rejects unsafe names", () => {
 	const home = "/home/test",
 		cwd = join(home, "code/app/src");
@@ -360,6 +389,39 @@ test("roaming resolves host at runtime, honours Termux storage and rejects unsaf
 		mapping.termuxHost = name;
 		assert.throws(() => preferences(opts, cwd, home, true), /host name/);
 	}
+});
+test("a queued takeover survives rename, branch restore and completion beside a namesake", async (t) => {
+	const { a, b, add, get } = roaming(t);
+	const created = await add();
+	await a.run("progress", { ...created, text: "Check touch" });
+	const original = get("hosts/desktop.md");
+	const fleet = await b.run("roaming");
+	const id = fleet.tasks[0].id;
+	const copy = await b.run("takeover", { id, revision: fleet.revision });
+	await b.run("queue", { revision: copy.revision, lines: [copy.line] });
+	const renamed = await b.run("revise", {
+		line: copy.line,
+		revision: copy.revision,
+		text: "Touch input #now",
+	});
+	await b.run("add", { revision: renamed.revision, text: "Touch input #now" });
+	b.restore();
+	const list = await b.run("list");
+	const task = list.tasks.find((row) => row.id === id);
+	assert.equal(task.progress, "Check touch");
+	assert.deepEqual(list.queue, [task.line]);
+	assert.equal(list.queueMissing, 0);
+	await b.run("complete", {
+		revision: list.revision,
+		line: task.line,
+		text: "Verified",
+	});
+	b.restore();
+	const done = await b.run("list");
+	assert.equal(done.queueDone, 1);
+	assert.equal(done.queueMissing, 0);
+	assert.deepEqual(done.queue, []);
+	assert.equal(get("hosts/desktop.md"), original);
 });
 test("roaming copies one open task with notes and identity while preserving the peer and local queue", async (t) => {
 	const { a, b, add, get } = roaming(t);
