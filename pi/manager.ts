@@ -19,7 +19,6 @@ export class Manager {
 	folded = new Set<number>();
 	cursor = 0;
 	detail = false;
-	actionIndex = 0;
 	feedback = "";
 	help = false;
 	offset = 0;
@@ -33,9 +32,7 @@ export class Manager {
 	setFilter(filter: Filter) {
 		if (filter === this.filter) return;
 		this.filter = filter;
-		this.detail = false;
-		this.folded.clear();
-		this.refresh();
+		this.resetView();
 		this.feedback = `Filter changed to ${filter}`;
 	}
 	doc: Snapshot;
@@ -43,10 +40,23 @@ export class Manager {
 		this.nerdFont = nerdFont;
 		this.filter = filter;
 		this.doc = doc;
-		this.refresh();
+		this.resetView();
 	}
 	get selected() {
 		return this.rows[this.cursor] as Row | undefined;
+	}
+	private resetView() {
+		this.detail = false;
+		this.folded.clear();
+		if (!this.query) {
+			for (const row of this.doc.rows) {
+				for (const parent of row.parents.slice(1)) this.folded.add(parent);
+			}
+			const row = this.selected;
+			if (row && matches(row, this.filter, this.query))
+				for (const parent of row.parents) this.folded.delete(parent);
+		}
+		this.refresh();
 	}
 	refresh(target = this.selected?.line) {
 		const rows = this.doc.rows;
@@ -117,19 +127,6 @@ export class Manager {
 			this.selected?.status !== "group" &&
 			!!this.selected;
 	}
-	get options() {
-		const row = this.selected;
-		return [
-			{
-				key: "Space",
-				label:
-					row?.status === "done" ? "Review reopening" : "Review completion",
-				action: "check",
-			},
-			{ key: "p", label: "Pin", action: "pin" },
-			{ key: "a", label: "Add below", action: "add" },
-		] as const;
-	}
 	get backLabel() {
 		if (this.detail || this.help) return "Back";
 		if (this.query) return "Clear search";
@@ -144,9 +141,7 @@ export class Manager {
 	}
 	setQuery(query: string) {
 		this.query = clean(query).trim();
-		this.folded.clear();
-		this.detail = false;
-		this.refresh();
+		this.resetView();
 		this.feedback = this.query
 			? `${this.matching.length} matching ${this.matching.length === 1 ? "task" : "tasks"}`
 			: "Search cleared";
@@ -157,12 +152,13 @@ export class Manager {
 			down = data === "j" || matchesKey(data, "down");
 		const esc = matchesKey(data, "escape"),
 			enter = matchesKey(data, "enter");
-		const left = data === "h" || matchesKey(data, "left"),
-			right = data === "l" || matchesKey(data, "right");
 		if (data === "q" || matchesKey(data, "ctrl+c")) return "close";
+		if ((this.help || this.detail) && (up || down)) {
+			this.offset = Math.max(0, this.offset + (down ? 1 : -1));
+			return;
+		}
 		if (this.help) {
-			if (up || down) this.offset = Math.max(0, this.offset + (down ? 1 : -1));
-			if (esc || left || data === "?") {
+			if (esc || data === "?") {
 				this.help = false;
 				this.offset = 0;
 			}
@@ -175,19 +171,11 @@ export class Manager {
 		}
 		const row = this.selected;
 		if (this.detail) {
-			if (esc || left) {
+			if (esc) {
 				this.detail = false;
 				this.offset = 0;
 				return;
 			}
-			if (up || down) {
-				this.actionIndex = Math.max(
-					0,
-					Math.min(this.options.length - 1, this.actionIndex + (down ? 1 : -1)),
-				);
-				return;
-			}
-			if (enter) return this.options[this.actionIndex].action;
 			if (matchesKey(data, "pageUp") || matchesKey(data, "pageDown")) {
 				this.offset = Math.max(
 					0,
@@ -234,27 +222,19 @@ export class Manager {
 		if (row.status !== "group") {
 			if (data === "p") return "pin";
 			if (data === " ") return "check";
-			if ((enter || right) && !this.detail) {
+			if (enter && !this.detail) {
 				this.detail = true;
-				this.actionIndex = 0;
 				this.offset = 0;
-				return;
 			}
-		}
-		const folded = this.folded.has(row.line);
-		if (left && (row.status !== "group" || folded)) {
-			const parent = row.parents.at(-1);
-			if (parent !== undefined) this.refresh(parent);
-			else this.feedback = "Top level";
 			return;
 		}
-		if (row.status !== "group") return;
-		if ((right || enter) && !folded) {
+		const folded = this.folded.has(row.line);
+		if (enter && !folded) {
 			if (this.lastChild.has(row.line)) this.cursor++;
 			else return "add";
 			return;
 		}
-		if (right || left || enter || data === " ") {
+		if (enter || data === " ") {
 			if (!folded && !this.lastChild.has(row.line)) {
 				this.feedback = "Empty group";
 				return;
