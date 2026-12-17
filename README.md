@@ -41,6 +41,8 @@ With Pi themes named `pmd-*` or `system`, the tracker reads `$XDG_CONFIG_HOME/st
 
 [PMD color roles](pi/palette.ts) use Base16 slots. Headings use base06, groups base0D, task labels base05, metadata base0F and guides base04. Keyboard focus uses base00 on base06. The inactive selection stays visible on base02. Task markers stay distinct without color.
 
+Shortcuts use [PMD glyph v1](https://dawn.wine/popcat19/project-minimalist-design/src/commit/2a42fe7c9dfce83d5cdbbc73c2937fb9075b64a0/src/ts/pmd/glyph.ts). The [local copy](vendor/pmd/glyph.ts) keeps Pi offline and independent of a PMD checkout. Only the focused brackets and key get a background. Primary actions use heading text, pinned actions use the pin color and disabled hints have no mouse target. One unpainted cell on either side keeps enabled shortcuts easy to click.
+
 | ● Now | → Next | ◇ Idea | ○ Open | ✓ Done | ◆ Pinned |
 | --- | --- | --- | --- | --- | --- |
 | base0D | base09 | base0E | base05 | base0C | base0C |

@@ -111,8 +111,19 @@ function footer(
 ) {
 	const row = m.selected;
 	const nav: Hint[] = [
-		["k", "Up"],
-		["j", "Down"],
+		[
+			"k",
+			"Up",
+			{ disabled: !m.help && (m.detail ? m.actionIndex === 0 : !row) },
+		],
+		[
+			"j",
+			"Down",
+			{
+				disabled:
+					!m.help && (m.detail ? m.actionIndex === m.options.length - 1 : !row),
+			},
+		],
 	];
 	const primary: Hint[] = m.help
 		? [["Esc", "Back"], ...nav]
@@ -123,6 +134,7 @@ function footer(
 						m.actionIndex === 1 && row?.line === pinned
 							? "Unpin"
 							: m.options[m.actionIndex].label.split(" ")[0],
+						{ primary: true },
 					],
 					["Esc", "Back"],
 					...nav,
@@ -134,7 +146,7 @@ function footer(
 						: []),
 				]
 			: [
-					["Enter", m.enterLabel],
+					["Enter", m.enterLabel, { primary: true }],
 					["Esc", m.backLabel],
 					[
 						"Space",
@@ -153,6 +165,7 @@ function footer(
 								? "Unpin"
 								: "Pin"
 							: "",
+						{ selected: !!row && pinned === row.line },
 					],
 					["a", "Add"],
 					...nav,
@@ -344,7 +357,11 @@ export function renderMap(
 		const o = actions[i],
 			active = m.detail && i === m.actionIndex && !blocked;
 		const role = active ? "heading" : "body";
-		const key = cap(ink, o.key, active);
+		const key = cap(ink, o.key, {
+			focused: active,
+			selected: o.action === "pin" && row?.line === pinned,
+			disabled: blocked,
+		});
 		const available = right - 1 - visibleWidth(key);
 		const label =
 			visibleWidth(o.label) > available ? o.label.split(" ")[0] : o.label;

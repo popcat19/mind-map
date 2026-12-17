@@ -10,7 +10,7 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { Controls, cap } from "./controls.ts";
+import { Controls, cap, type Hint } from "./controls.ts";
 import { clean, commit, plan, readMap, type Snapshot } from "./document.ts";
 import type { Manager } from "./manager.ts";
 import { mapInk } from "./palette.ts";
@@ -198,8 +198,8 @@ export class MapScreen {
 				return [warning, ...Array<string>(Math.max(0, height - 1)).fill("")];
 			}
 			const compact = inner < 60;
-			const dismiss = cap(ink, "Dismiss", !this.approve);
-			const approve = cap(ink, "Approve", this.approve);
+			const dismiss = cap(ink, "Dismiss", { focused: !this.approve });
+			const approve = cap(ink, "Approve", { focused: this.approve });
 			const stacked = inner < visibleWidth(dismiss) + 1 + visibleWidth(approve);
 			const overhead = 5 + Number(compact) + Number(stacked);
 			const space = Math.max(1, height - overhead);
@@ -221,8 +221,8 @@ export class MapScreen {
 				visibleWidth(approve),
 				{ key: "approve" },
 			);
-			const keys: [string, string][] = [
-				["Enter", "Confirm"],
+			const keys: Hint[] = [
+				["Enter", "Confirm", { primary: true }],
 				["Esc", "Back"],
 				["←", "Select"],
 				["→", "Select"],
@@ -289,7 +289,7 @@ export class MapScreen {
 				lines[height - 2] = this.controls.hints(
 					ink,
 					[
-						["Enter", "Submit"],
+						["Enter", "Submit", { primary: true }],
 						["Esc", "Cancel"],
 					],
 					0,

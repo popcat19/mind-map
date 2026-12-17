@@ -300,13 +300,17 @@ test("one bright target across tree, action and review with filtered edit feedba
 	screen.handleInput("\r");
 	draw();
 	assert.equal(focus.length, 1);
-	assert.deepEqual(focus, [" [Space] "]);
+	assert.deepEqual(focus, ["[Space]"]);
+	screen.handleInput("j");
+	draw();
+	assert.deepEqual(focus, ["[p]"]);
+	screen.handleInput("k");
 	screen.handleInput("\r");
 	draw();
-	assert.deepEqual(focus, [" [Dismiss] "]);
+	assert.deepEqual(focus, ["[Dismiss]"]);
 	screen.handleInput("\x1b[C");
 	draw();
-	assert.deepEqual(focus, [" [Approve] "]);
+	assert.deepEqual(focus, ["[Approve]"]);
 	screen.handleInput("\r");
 	assert.match(draw(), /Completed · Hidden by now filter/);
 	assert.equal(m.detail, false);
@@ -383,12 +387,12 @@ test("pointer tracks the current frame and uses the reviewed write path", (t) =>
 	click(point("[f] Filter", 7));
 	assert.equal(m.filter, "next");
 });
-test("shortcut paint hugs the key and clicks stop after the label", (t) => {
+test("idle shortcuts stay plain and clicks stop after the label", (t) => {
 	const m = new Manager(setup(t).doc);
 	const surfaces = [];
 	const theme = {
 		style(text, style) {
-			if (style.bg === "selectedBg") surfaces.push(text);
+			if (style.bg) surfaces.push(text);
 			return text;
 		},
 	};
@@ -402,8 +406,7 @@ test("shortcut paint hugs the key and clicks stop after the label", (t) => {
 	assert.match(frame[row - 1], /Actions/);
 	assert.match(frame[row + 1], /\[p\] Pin/);
 	assert.match(frame[row + 2], /\[a\] Add below/);
-	for (const key of ["Space", "p", "Enter", "?"])
-		assert(surfaces.includes(` [${key}] `));
+	assert(!surfaces.some((text) => text.includes("[")));
 	assert(!surfaces.some((text) => text.includes("Review completion")));
 	for (const [y, key, label, input] of [
 		[row, "Space", "Review completion", " "],
@@ -417,6 +420,36 @@ test("shortcut paint hugs the key and clicks stop after the label", (t) => {
 			assert.deepEqual(m.controls.at(x + i, y), { key: input });
 		assert.equal(m.controls.at(x + visibleWidth(value), y), undefined);
 	}
+});
+test("primary, pinned and disabled shortcuts keep separate roles", (t) => {
+	const m = new Manager(setup(t).doc);
+	m.key("j");
+	m.key("j");
+	m.key("\r");
+	const styles = new Map();
+	const frame = m.render(
+		150,
+		36,
+		{
+			style(text, style) {
+				styles.set(text, style);
+				return text;
+			},
+			colors: { mdHeading: "bright" },
+		},
+		4,
+	);
+	assert.equal(styles.get("[Enter]").fg, "mdHeading");
+	assert.equal(styles.get("[p]").fg, "success");
+	assert.equal(styles.get("[k]").fg, "mdQuoteBorder");
+	assert.equal(styles.get("[Space]").bg, "bright");
+	for (const key of ["[Enter]", "[p]", "[k]", "[j]"])
+		assert.equal(styles.get(key).bg, undefined);
+	const y = frame.length - 2;
+	const x = frame[y].indexOf("[k]");
+	assert(x > 0);
+	assert.equal(m.controls.at(x, y), undefined);
+	assert.deepEqual(m.controls.at(frame[y].indexOf("[j]"), y), { key: "j" });
 });
 test("wide and dense maps use the available cells and bracket every shortcut", (t) => {
 	const s = setup(t);

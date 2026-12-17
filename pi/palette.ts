@@ -58,11 +58,7 @@ export function mapInk(theme: Theme, palette = local) {
 			? "dark"
 			: "light") === theme.appearance &&
 		(theme.name === "system" || theme.name?.startsWith("pmd-"));
-	return (
-		role: Role,
-		text: string,
-		selected: boolean | "focus" | "surface" = false,
-	) => {
+	return (role: Role, text: string, selected: boolean | "focus" = false) => {
 		if (selected === "focus")
 			return theme.style(text, {
 				fg: usePalette && palette ? palette.base00 : theme.colors?.selectedBg,

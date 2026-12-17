@@ -1,7 +1,7 @@
 # Pi tracker
 
 - `document.ts` reads task outlines and applies one reviewed Markdown change at a time.
-- `controls.ts` paints one cell on each side of a bracketed key and measures clickable spans.
+- `controls.ts` maps PMD glyph states to bracketed keys and measures clickable spans.
 - `manager.ts` handles navigation, folding and filtering.
 - `view.ts` lays out the single-spaced tree, inspector, overview and key hints.
 - `palette.ts` maps tracker roles to Stylix Base16 colors or the active Pi theme.
