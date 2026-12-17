@@ -377,7 +377,8 @@ export function openMap(
 					child.stop({ preserveScreen: true });
 				} finally {
 					host.start();
-					host.requestRender();
+					// A frame queued while the host was stopped can block ordinary widget redraws.
+					host.requestRender(true);
 				}
 			}
 			const component = {

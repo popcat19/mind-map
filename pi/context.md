@@ -11,4 +11,4 @@
 - `diagram.ts` lays out numbered steps with matching everyday actions in terminal cells.
 - `repo-view.ts` pairs a branch map with topic diagrams, references and review warnings.
 - `scout.ts` finds bounded project and session evidence on demand.
-- `screen.ts` switches views and keeps prompts and edit reviews separate.
+- `screen.ts` switches views, handles prompts and reviews, and redraws the editor when the map closes.

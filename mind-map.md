@@ -77,12 +77,12 @@ Why: A request may already be resolved. Matching words alone cannot tell you.
 Flow: Read input → Route action → Draw view
 Like: Take order → Send to cook → Serve dish
 
-The checklist keeps keyboard focus while details follow the selected row. Press o to switch to the folded outline or d to toggle details. MapScreen routes clicks through the same key bindings.
+The checklist keeps keyboard focus while details follow the selected row. Press o to switch to the folded outline or d to toggle details. MapScreen routes clicks through the same key bindings. When the map closes in regular mode, Pi redraws the editor so the widget shows the latest pin.
 
 Why: Each shortcut group has its own background. The gaps do not trigger actions. Measuring terminal cells keeps clicks aligned with wide text.
 
 [pi/screen.ts](pi/screen.ts) · [pi/manager.ts](pi/manager.ts) · [pi/view.ts](pi/view.ts) · [pi/controls.ts](pi/controls.ts) · [tests/pi.test.mjs](tests/pi.test.mjs)
-<!-- checked 2d54694ce5933725,82863a94e0ee7c2e,b309641c33473b7d,bade1d85251b5463,56cb7c0f36d6db32 -->
+<!-- checked fdfd88131cceab07,82863a94e0ee7c2e,b309641c33473b7d,bade1d85251b5463,56cb7c0f36d6db32 -->
 
 ## Read a checklist outside Pi
 
