@@ -64,6 +64,7 @@ For `compose`, pass `flow` as an array of 2 to 6 short labels. Optional `analogy
 - To plan work, use `list` then `queue` with the returned `revision` and ordered open task `lines`, for example `[14, 6, 8]`. This replaces the selection on the current Pi session branch without editing Markdown. An empty array restores automatic tracking. The agent should consider relevant operator pins and update the queue as priorities change.
 - Saved sessions restore each tracker’s queue on resume, reload or branch navigation. New selections follow a valid task Id across renames and moves. Tasks without an Id and older selections use heading path and title. Missing or ambiguous matches count as unresolved. List again and replace the selection to correct it. A finished queue stays finished until the agent selects more work or clears it.
 - `list` searches titles, paths and notes. Use `status: "done"` to review completed work. Supply its revision to `add` and the task line and revision to `revise`, `progress`, `complete` or `reopen`. Refresh after edits because lines can move. Optional descriptions should add scope or acceptance criteria. Use progress for the latest blocker and next step. Completion text records evidence.
+- With Pi 1.11 Codemode, `tools.mind_map(...)` returns an object. See [Codemode task flows](#codemode-task-flows) to chain dependent calls in one script. Direct calls still return the same JSON text.
 - Pi refreshes a small project snapshot before each model request when the tool is active. This includes task excerpts and topics needing review. The agent decides when a task or topic needs an update. Set `autoTrack: false` to omit the snapshot. Share Markdown through your existing checkout or sync process.
 - `scout` runs on demand. It returns file references, checklist and TODO excerpts, recent commit subjects, and short user request excerpts from other sessions in Pi's session directory with a matching project root. These excerpts enter model context and can contain private text. It skips assistant and tool messages. Coverage is bounded. Check leads against source and tests before editing shared files.
 
@@ -74,6 +75,40 @@ For `compose`, pass `flow` as an array of 2 to 6 short labels. Optional `analogy
 ~~~
 
 The map uses the alternate screen and restores chat on exit. Folded branches show how many matching tasks they hide. Press `?` for the symbol key. In a review, use the left or right arrow to select Approve, then Enter to confirm. Dismiss is selected by default. Below 20 columns or eight rows, review resets to Dismiss and blocks approval until the review fits again.
+
+#### Codemode task flows
+
+Start Pi 1.11 with `pi --tools +codemode` to enable the tool. SDK hosts load `createCodemodeExtension()` and activate `codemode`.
+
+Select open tasks from the same `list` snapshot, then pass their lines in pursuit order to `queue`. This example selects one exact title; for multiple tasks, check the operator pin and verify each row before setting the queue.
+
+~~~js
+const list = await tools.mind_map({ action: "list", status: "open", query: "Verify imports" });
+const tasks = list.tasks ?? [];
+const matches = tasks.filter(task => task.label === "Verify imports");
+if (!list.revision || matches.length !== 1 || list.total > tasks.length) {
+  return { result: "Check the tracker or narrow the task search" };
+}
+return await tools.mind_map({ action: "queue", revision: list.revision, lines: [matches[0].line] });
+~~~
+
+For task edits, take `revision` and `line` from the preceding successful edit. Finish only after verifying the work and collecting evidence. This example records an already verified task.
+
+~~~js
+const list = await tools.mind_map({ action: "list" });
+if (!list.revision) return list;
+const added = await tools.mind_map({ action: "add", revision: list.revision, text: "Verify project imports" });
+if (added.result !== "applied") return added;
+const progress = await tools.mind_map({
+  action: "progress", revision: added.revision, line: added.line, text: "Import check finished.",
+});
+if (progress.result !== "applied") return progress;
+return await tools.mind_map({
+  action: "complete", revision: progress.revision, line: progress.line, text: "Import test passed.",
+});
+~~~
+
+A script makes real calls. Tracker and repo edits still go through review if configured. The queue only changes the session selection and does not need review. Dismissal or a revision request stops the task edit example before the next write. Errors, including stale revisions, stop the script unless caught. Earlier successful writes stay saved. List again and verify the target before retrying.
 
 With Pi themes named `pmd-*` or `system`, the tracker reads `$XDG_CONFIG_HOME/stylix/palette.json` (normally `~/.config/stylix/palette.json`) on load. Missing, invalid or opposite-mode palettes fall back to Pi theme colors. Run `/reload` after a palette change.
 
@@ -152,7 +187,7 @@ Remembering `/map path` is off by default. It stores only the path under `$XDG_S
 In a disposable checkout with Node 22.24+ run the following commands. This keeps development packages outside the installed Pi extension.
 
 ~~~sh
-npm install --no-save --no-package-lock @earendil-works/pi-coding-agent@1.10.0
+npm install --no-save --no-package-lock @earendil-works/pi-coding-agent@1.11.0
 node --experimental-strip-types --test tests/*.test.mjs
 ~~~
 

@@ -12,7 +12,9 @@ import {
 import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import * as piSdk from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { Value } from "typebox/value";
 import register from "../extensions/index.ts";
 import { parse, plan, readMap } from "../pi/document.ts";
 import { preferences } from "../pi/preferences.ts";
@@ -35,8 +37,9 @@ function project(t) {
 	const agent = (mindMap = {}, cwd = root) => {
 		const hooks = {};
 		const branch = [];
-		let tool, command;
-		register({
+		const tools = new Map();
+		let command;
+		const pi = {
 			appendEntry: (customType, data) =>
 				branch.push({ type: "custom", customType, data }),
 			getSettings: () => ({ mindMap }),
@@ -44,13 +47,15 @@ function project(t) {
 			on: (name, handler) => {
 				hooks[name] = handler;
 			},
-			registerTool: (t) => {
-				tool = t;
-			},
+			getAllTools: () => [...tools.values()],
+			getPendingNamespaces: () => [],
+			registerTool: (t) => tools.set(t.name, t),
 			registerCommand: (_, c) => {
 				command = c;
 			},
-		});
+		};
+		register(pi);
+		const tool = tools.get("mind_map");
 		const ctx = {
 			cwd,
 			mode: "rpc",
@@ -62,17 +67,58 @@ function project(t) {
 			},
 			ui: { notify() {} },
 		};
-		const run = async (
+		const execute = (
 			action,
 			args = {},
 			signal = new AbortController().signal,
-		) =>
-			(await tool.execute("id", { action, ...args }, signal, undefined, ctx))
-				.details;
+		) => tool.execute("id", { action, ...args }, signal, undefined, ctx);
+		const run = async (...args) => (await execute(...args)).details;
+		const runStructured = async (action, args, signal) => {
+			assert(tool.outputSchema, "mind_map must declare an output schema");
+			const { content, details, structuredContent } = await execute(
+				action,
+				args,
+				signal,
+			);
+			assert(Value.Check(tool.outputSchema, structuredContent), action);
+			assert.deepEqual(
+				structuredContent,
+				JSON.parse(JSON.stringify(details)),
+				action,
+			);
+			assert.equal(content.length, 1, action);
+			assert.equal(content[0].type, "text", action);
+			assert.deepEqual(structuredContent, JSON.parse(content[0].text), action);
+			return structuredContent;
+		};
 		const context = () =>
 			hooks.context({ messages: [] }, ctx)?.messages.at(-1).content;
 		return {
 			run,
+			runStructured,
+			get outputSchema() {
+				return tool.outputSchema;
+			},
+			async codemode(code) {
+				piSdk.createCodemodeExtension({ models: false })(pi);
+				const script = tools.get("codemode");
+				const signal = new AbortController().signal;
+				return script.execute("script", { code }, signal, undefined, {
+					...ctx,
+					tools: pi.getAllTools(),
+					async executeTool(name, args, { signal }) {
+						assert.equal(name, "mind_map");
+						const toolCall = { id: "nested" };
+						try {
+							const result = await execute(args.action, args, signal);
+							return { toolCall, result, isError: false };
+						} catch (error) {
+							const content = [{ type: "text", text: error.message }];
+							return { toolCall, result: { content }, isError: true };
+						}
+					},
+				});
+			},
 			context,
 			ctx,
 			restore: () => hooks.session_tree({}, ctx),
@@ -81,6 +127,126 @@ function project(t) {
 	};
 	return { root, agent, put, get };
 }
+
+test("structured results chain list to queue and task writes without parsing text", async (t) => {
+	const { agent, put } = project(t);
+	const { runStructured: run, outputSchema } = agent();
+	assert.match((await run("list")).result, /No tracker/);
+	put("todo.md", "- [ ] First\n- [ ] Second\n");
+	const list = await run("list");
+	const [first, second] = list.tasks;
+	assert.equal(Value.Check(outputSchema, { ...list, revision: 42 }), false);
+	assert.equal(
+		Value.Check(outputSchema, { ...list, tasks: [{ ...first, line: "1" }] }),
+		false,
+	);
+	const queued = await run("queue", {
+		revision: list.revision,
+		lines: [second.line, first.line],
+	});
+	assert.deepEqual(queued.queue, [second.line, first.line]);
+	assert.equal(queued.revision, list.revision);
+
+	const added = await run("add", {
+		revision: queued.revision,
+		text: "Test Codemode",
+	});
+	const progress = await run("progress", {
+		revision: added.revision,
+		line: added.line,
+		text: "Verified structured results",
+	});
+	await assert.rejects(
+		run("queue", { revision: list.revision, lines: [] }),
+		/stale/,
+	);
+	await assert.rejects(
+		run("complete", { revision: added.revision, line: added.line }),
+		/stale/,
+	);
+	const done = await run("complete", {
+		revision: progress.revision,
+		line: progress.line,
+		text: "Chained writes passed",
+	});
+	assert.equal(done.result, "applied");
+	const after = await run("list");
+	assert.equal(after.revision, done.revision);
+	assert.deepEqual(
+		after.queue.map(
+			(line) => after.tasks.find((task) => task.line === line)?.label,
+		),
+		[second.label, first.label],
+	);
+	const completed = after.tasks.find((task) => task.line === done.line);
+	assert.equal(completed?.status, "done");
+	assert.equal(completed?.progress, "Verified structured results");
+	assert.equal(completed?.evidence, "Chained writes passed");
+});
+
+test("Pi Codemode discovers structured mind_map results and rejects stale nested writes", async (t) => {
+	if (!piSdk.createCodemodeExtension)
+		return t.skip("Requires Pi 1.11 Codemode");
+	const { agent, put } = project(t);
+	const { codemode, run } = agent();
+	put("todo.md", "# Work archive\n- [ ] Verify imports\n");
+	const result = await codemode(`
+		const declaration = await api("mind_map");
+		const list = await tools.mind_map({ action: "list", status: "open" });
+		const queued = await tools.mind_map({ action: "queue", revision: list.revision, lines: [list.tasks[0].line] });
+		const added = await tools.mind_map({ action: "add", revision: queued.revision, line: queued.queue[0], text: "Test Codemode" });
+		const progress = await tools.mind_map({ action: "progress", revision: added.revision, line: added.line, text: "Script ran" });
+		const done = await tools.mind_map({ action: "complete", revision: progress.revision, line: progress.line, text: "Sandbox passed" });
+		return { declaration, queue: queued.queue, done };
+	`);
+	assert(!result.isError, JSON.stringify(result.content));
+	const value = JSON.parse(result.content.at(-1).text);
+	assert.match(JSON.stringify(value.declaration), /revision\?: string/);
+	assert.deepEqual(value.queue, [2]);
+	assert.equal(value.done.result, "applied");
+	assert.equal(
+		(await run("list", { status: "done" })).tasks[0].evidence,
+		"Sandbox passed",
+	);
+	const failure = await codemode(`
+		await tools.mind_map({ action: "queue", revision: "stale", lines: [] });
+		throw Error("Script continued after a stale call");
+	`);
+	assert.equal(failure.isError, true);
+	assert.match(failure.content.at(-1).text, /Missing or stale revision/);
+	assert.deepEqual((await run("list")).queue, [2]);
+});
+
+test("structured task writes preserve review dismissal, revision requests and cancellation", async (t) => {
+	const { agent, get, put } = project(t);
+	const { ctx, runStructured: run } = agent({ agentWrites: "review" });
+	const original = "- [ ] Test approval\n";
+	put("todo.md", original);
+	const { revision, tasks } = await run("list");
+	const args = { revision, line: tasks[0].line, text: "Checked" };
+	ctx.hasUI = true;
+	ctx.ui.select = async () => "Dismiss";
+	assert.deepEqual(await run("complete", args), { result: "dismissed" });
+	ctx.ui.select = async () => "Request revision";
+	ctx.ui.input = async () => "Include the test command";
+	assert.deepEqual(await run("complete", args), {
+		result: "revise",
+		feedback: "Include the test command",
+	});
+	const controller = new AbortController();
+	ctx.ui.select = async () => {
+		controller.abort();
+		return "Approve";
+	};
+	assert.deepEqual(await run("complete", args, controller.signal), {
+		result: "dismissed",
+	});
+	assert.equal(get("todo.md"), original);
+	assert.equal((await run("list")).revision, revision);
+	ctx.ui.select = async () => "Approve";
+	assert.equal((await run("complete", args)).result, "applied");
+	assert.equal((await run("list")).tasks[0].status, "done");
+});
 
 test("headless agents see project choices, stale revisions, progress and completion evidence", async (t) => {
 	const { root, agent, get, put } = project(t);
