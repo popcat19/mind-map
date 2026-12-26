@@ -1,7 +1,13 @@
 // Purpose: Compare synced host checklists and prepare explicit local copies without editing peers.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	realpathSync,
+	writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
 	clean,
@@ -49,6 +55,15 @@ export function sourceNote(root: string) {
 	} catch {
 		return "Git unknown";
 	}
+}
+// A missing parent usually means Syncthing is absent, so only the project folder is created.
+export function initRoaming(local: string) {
+	if (existsSync(local)) return;
+	const dir = dirname(local);
+	if (!existsSync(dirname(dir)))
+		throw Error(`Create the synced folder first: ${clean(dirname(dir))}`);
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(local, "# Work archive\n", { flag: "wx", mode: 0o600 });
 }
 export function protectPeers(local: string | undefined, path: string) {
 	if (!local || path === local || !existsSync(dirname(local))) return;

@@ -17,12 +17,12 @@ Why: The map explains how things work today. The archive records what changed.
 Flow: Choose file → Save choice → Reopen
 Like: Pick a book → Mark its shelf → Find it later
 
-Use configure to share a tracker across sessions in this checkout. Use scope session to try a different file without changing that choice.
+Set roamingBase to give every Git repo a synced folder named after its origin, with one file per host. Use scope session to try a different file without changing that choice.
 
-Why: A session override wins. At equal project paths, roaming takes precedence over a regular project mapping. The usual fallback is todo.md at the Git root.
+Why: A session override wins, then mindMap.path, then explicit roaming or projects mappings, then roamingBase. One rule for all repos avoids splitting tasks between Git and Syncthing. Without roamingBase the usual fallback is todo.md at the Git root.
 
-[pi/preferences.ts](pi/preferences.ts) · [extensions/index.ts](extensions/index.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
-<!-- checked abd55993149b06b6,e3a022900fa238f0,9cb0a09b86630d53 -->
+[pi/preferences.ts](pi/preferences.ts) · [pi/roaming.ts](pi/roaming.ts) · [extensions/index.ts](extensions/index.ts) · [tests/fleet.test.mjs](tests/fleet.test.mjs)
+<!-- checked 5d260742f3953e63,de68332bd32817e0,0b52616e0159794c,183ed834120b1750 -->
 
 ## Hand work to another session
 

@@ -1,4 +1,5 @@
 // Purpose: Resolve trusted Pi preferences and keep remembered paths local to each working directory.
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
 	existsSync,
@@ -10,7 +11,15 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { homedir, hostname } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import {
+	basename,
+	dirname,
+	isAbsolute,
+	join,
+	relative,
+	resolve,
+	sep,
+} from "node:path";
 import { clean, type Filter, filters } from "./document.ts";
 
 export function expandPath(cwd: string, path: string, home = homedir()) {
@@ -22,6 +31,43 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 export const hostName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$/;
+function git(root: string, ...args: string[]) {
+	try {
+		return execFileSync("git", args, {
+			cwd: root,
+			timeout: 1500,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+	} catch {
+		return "";
+	}
+}
+// Origin names match across checkout paths and worktrees. Lowercase suits case-insensitive Android storage.
+export function repoName(cwd: string) {
+	if (!existsSync(cwd)) return undefined;
+	const root = projectRoot(cwd);
+	if (!existsSync(join(root, ".git"))) return undefined;
+	const origin = git(root, "config", "--get", "remote.origin.url")
+		.replace(/\/+$/, "")
+		.replace(/\.git$/i, "")
+		.split(/[/:]/)
+		.pop();
+	const common = git(
+		root,
+		"rev-parse",
+		"--path-format=absolute",
+		"--git-common-dir",
+	);
+	const local = basename(basename(common) === ".git" ? dirname(common) : root);
+	const safe = (name = "") =>
+		name
+			.toLowerCase()
+			.replace(/[^a-z0-9._-]+/g, "-")
+			.replace(/^[._-]+|[._-]+$/g, "")
+			.slice(0, 100);
+	return safe(origin) || safe(local) || undefined;
+}
 export function preferences(
 	settings: unknown,
 	cwd: string,
@@ -60,13 +106,20 @@ export function preferences(
 			fleet = Object.hasOwn(roaming, key);
 		}
 	}
-	let local: string | undefined;
-	if (fleet && prefs.path === undefined) {
-		if (!object(mapped)) throw Error("Expected roaming tracker directories.");
-		const host = termux ? mapped.termuxHost : (mapped.host ?? hostname());
+	function hostFile(value: unknown, base: string, folder = "") {
+		if (!object(value)) throw Error("Expected roaming tracker directories.");
+		const host = termux ? value.termuxHost : (value.host ?? hostname());
 		if (typeof host !== "string" || !hostName.test(host))
 			throw Error("Use a unique roaming host name. Set termuxHost on Android.");
-		local = join(path(mapped, root), `${host}.md`);
+		return join(path(value, base), folder, `${host}.md`);
+	}
+	let local: string | undefined;
+	if (prefs.path === undefined) {
+		if (fleet) local = hostFile(mapped, root);
+		else if (!root && prefs.roamingBase !== undefined) {
+			const repo = repoName(cwd);
+			if (repo) local = hostFile(prefs.roamingBase, cwd, repo);
+		}
 	}
 	const configured =
 		local ??

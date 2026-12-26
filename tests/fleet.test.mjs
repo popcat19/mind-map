@@ -17,7 +17,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { Value } from "typebox/value";
 import register from "../extensions/index.ts";
 import { parse, plan, readMap } from "../pi/document.ts";
-import { preferences } from "../pi/preferences.ts";
+import { preferences, repoName } from "../pi/preferences.ts";
 import { readRepo } from "../pi/repo.ts";
 import { sourceNote } from "../pi/roaming.ts";
 
@@ -776,4 +776,79 @@ test("Git handover reports dirty work and cached ahead count without contacting 
 	assert.match(note, /clean · 1 ahead/);
 	writeFileSync(join(root, "local.txt"), "uncommitted");
 	assert.match(sourceNote(root), /dirty/);
+});
+
+test("roamingBase shares one folder per origin across paths and worktrees", (t) => {
+	const { root } = project(t);
+	const git = (cwd, ...args) =>
+		execFileSync(
+			"git",
+			["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+			{
+				cwd,
+				stdio: "ignore",
+			},
+		);
+	const one = join(root, "one"),
+		two = join(root, "two"),
+		tree = join(root, "tree");
+	for (const dir of [one, two]) {
+		mkdirSync(dir);
+		git(dir, "init");
+	}
+	assert.equal(repoName(one), "one");
+	git(one, "commit", "--allow-empty", "-m", "init");
+	git(one, "worktree", "add", tree);
+	assert.equal(repoName(tree), "one");
+	git(one, "remote", "add", "origin", "https://example.com/me/My-App.git");
+	git(two, "remote", "add", "origin", "git@example.com:My-App.git/");
+	for (const dir of [one, two, tree]) assert.equal(repoName(dir), "my-app");
+	git(two, "remote", "set-url", "origin", "https://example.com/me/..");
+	assert.equal(repoName(two), "two");
+
+	const roamingBase = {
+		default: "~/sync",
+		termux: "~/storage/sync",
+		host: "desk",
+		termuxHost: "thor0",
+	};
+	const read = (mindMap, cwd = one, termux = false) =>
+		preferences({ mindMap: { roamingBase, ...mindMap } }, cwd, root, termux);
+	assert.equal(read({}).configured, join(root, "sync/my-app/desk.md"));
+	assert.equal(
+		read({}, one, true).roaming,
+		join(root, "storage/sync/my-app/thor0.md"),
+	);
+	assert.equal(read({ path: "own.md" }).roaming, undefined);
+	assert.equal(
+		read({ projects: { [one]: "own.md" } }).configured,
+		join(one, "own.md"),
+	);
+	assert.equal(
+		read({ roaming: { [one]: { default: "~/other", host: "x" } } }).roaming,
+		join(root, "other/x.md"),
+	);
+	const outside = mkdtempSync(join(tmpdir(), "plain-"));
+	t.after(() => rmSync(outside, { recursive: true, force: true }));
+	assert.equal(read({}, outside).configured, undefined);
+});
+test("roamingBase creates the local tracker on request and leaves todo.md alone", async (t) => {
+	const { root, agent, put, get } = project(t);
+	put("todo.md", "- [ ] Old\n");
+	const a = agent({
+		roamingBase: { default: join(root, "sync"), host: "desk" },
+	});
+	assert.match((await a.run("list")).result, /create:true/);
+	await assert.rejects(a.run("configure", { create: true }), /synced folder/);
+	mkdirSync(join(root, "sync"));
+	const made = await a.run("configure", { create: true });
+	assert.match(made.file, /sync\/[^/]+\/desk\.md$/);
+	const added = await a.run("add", { revision: made.revision, text: "New" });
+	assert.equal(added.result, "applied");
+	assert.equal((await a.run("roaming")).total, 1);
+	assert.equal(
+		(await a.run("configure", { create: true })).revision,
+		added.revision,
+	);
+	assert.equal(get("todo.md"), "- [ ] Old\n");
 });

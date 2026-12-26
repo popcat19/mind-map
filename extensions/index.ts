@@ -31,6 +31,7 @@ import { type Queue, SessionQueue } from "../pi/queue.ts";
 import { compose, readRepo } from "../pi/repo.ts";
 import {
 	aggregate,
+	initRoaming,
 	overview,
 	protectPeers,
 	report,
@@ -418,11 +419,7 @@ export default function mindMap(pi: ExtensionAPI) {
 						throw Error(
 							"Select the configured roaming tracker first. Check mindMap.roaming and /map reset.",
 						);
-					if (arg === "roaming init" && !existsSync(local))
-						writeFileSync(local, "# Work archive\n", {
-							flag: "wx",
-							mode: 0o600,
-						});
+					if (arg === "roaming init") initRoaming(local);
 					const load = () => overview(aggregate(local));
 					const doc = load();
 					if (ctx.mode !== "tui") {
@@ -672,7 +669,7 @@ export default function mindMap(pi: ExtensionAPI) {
 						mode,
 						result:
 							prefs.roaming === path
-								? "Run /map roaming init on this host first."
+								? "No local tracker yet. Use configure with create:true and no path, or /map roaming init."
 								: "No tracker. Use configure with path and create:true.",
 					});
 				}
@@ -719,6 +716,26 @@ export default function mindMap(pi: ExtensionAPI) {
 						file: local,
 						line: proposal.line,
 						revision: updated.revision,
+					});
+				}
+				if (
+					action === "configure" &&
+					params.create &&
+					params.path === undefined &&
+					prefs.roaming &&
+					prefs.roaming === source(ctx)
+				) {
+					const local = prefs.roaming;
+					const result = await approve(local, "Create this host's tracker");
+					if (signal?.aborted) return response({ result: "dismissed" });
+					if (result.result !== "applied") return response(result);
+					initRoaming(local);
+					const doc = readMap(local);
+					sync(ctx, doc);
+					return response({
+						result: "applied",
+						file: local,
+						revision: doc.revision,
 					});
 				}
 				if (action === "configure") {
